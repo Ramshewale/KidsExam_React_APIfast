@@ -266,19 +266,18 @@ export default function ParentDashboard({ parentUser }) {
       )}
 
       {/* 1. Family Account Status Bar */}
-      <div style={{
-        background: 'var(--bg-card, #fff)',
-        padding: '1.5rem 2rem',
-        borderRadius: 'var(--card-radius, 20px)',
-        border: '1px solid var(--border-color, #E5E2D8)',
-        boxShadow: 'var(--card-shadow, 0 8px 24px rgba(0,0,0,0.04))',
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: '1rem',
-        marginBottom: '2rem',
-      }}>
+      <div
+        className="card-tactile"
+        style={{
+          padding: '1.5rem 2rem',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '1rem',
+          marginBottom: '2rem',
+        }}
+      >
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
             <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--color-primary, #007AFF)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
@@ -306,23 +305,12 @@ export default function ParentDashboard({ parentUser }) {
           </p>
         </div>
 
-        <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
           <button
             type="button"
             onClick={() => { setShowSubscriptionModal(true); setErrorMsg(''); }}
-            style={{
-              padding: '10px 18px',
-              background: '#F3F4F6',
-              color: '#1F2937',
-              border: '1px solid #D1D5DB',
-              borderRadius: 'var(--button-radius, 14px)',
-              fontWeight: 700,
-              fontSize: '0.9rem',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-            }}
+            className="btn-tactile btn-secondary"
+            style={{ padding: '10px 18px', fontSize: '0.9rem' }}
           >
             <span>💳</span> Manage Seats & Billing
           </button>
@@ -339,16 +327,8 @@ export default function ParentDashboard({ parentUser }) {
                 setErrorMsg('');
               }
             }}
-            style={{
-              padding: '10px 20px',
-              background: 'var(--color-primary, #007AFF)',
-              color: '#fff',
-              border: 'none',
-              borderRadius: 'var(--button-radius, 14px)',
-              fontWeight: 700,
-              fontSize: '0.9rem',
-              cursor: 'pointer',
-            }}
+            className="btn-tactile btn-primary"
+            style={{ padding: '10px 20px', fontSize: '0.9rem' }}
           >
             + Add Child Profile
           </button>
@@ -557,20 +537,14 @@ export default function ParentDashboard({ parentUser }) {
 
           {/* D. Chapter Mastery Matrix */}
           {activeSubject && (
-            <div style={{
-              background: 'var(--bg-card)',
-              borderRadius: 'var(--card-radius, 20px)',
-              border: '1px solid var(--border-color)',
-              boxShadow: 'var(--card-shadow)',
-              overflow: 'hidden',
-              marginBottom: '2.5rem',
-            }}>
-              <div style={{ padding: '1.25rem 1.5rem', borderBottom: '1px solid var(--border-color)', background: 'var(--bg-muted)' }}>
-                <h4 style={{ margin: 0, fontSize: '1.1rem', color: 'var(--color-text-dark)' }}>
+            <div className="card-tactile" style={{ overflow: 'hidden', marginBottom: '2.5rem' }}>
+              <div style={{ padding: '1.25rem 1.5rem', borderBottom: '2px solid var(--border-color)', background: '#F8FAFC' }}>
+                <h4 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: 'var(--color-text-dark)' }}>
                   {activeSubject.subject_name}: Chapter Diagnostic Matrix
                 </h4>
               </div>
 
+              <div className="table-scroll">
               <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
                 <thead>
                   <tr style={{ background: '#f8fafc', borderBottom: '1px solid var(--border-color)', fontSize: '0.8rem', color: '#64748b' }}>
@@ -620,6 +594,7 @@ export default function ParentDashboard({ parentUser }) {
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
 
@@ -659,15 +634,10 @@ export default function ParentDashboard({ parentUser }) {
           )}
 
           {/* E. Recent Activity Trail */}
-          <h4 style={{ fontSize: '1.15rem', margin: '0 0 1rem 0', color: 'var(--color-text-dark)' }}>
+          <h4 style={{ fontSize: '1.15rem', margin: '0 0 1rem 0', fontWeight: 800, color: 'var(--color-text-dark)' }}>
             Recent Practice Activity Trail
           </h4>
-          <div style={{
-            background: 'var(--bg-card)',
-            borderRadius: 'var(--card-radius, 20px)',
-            border: '1px solid var(--border-color)',
-            overflow: 'hidden',
-          }}>
+          <div className="card-tactile table-scroll" style={{ overflow: 'hidden' }}>
             {report.recent_activity?.length === 0 ? (
               <p style={{ padding: '2rem', textAlign: 'center', color: 'var(--color-text-muted)', margin: 0 }}>
                 No completed test logs recorded yet.

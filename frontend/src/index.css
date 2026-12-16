@@ -1,18 +1,26 @@
 :root {
-  /* Color Palette */
-  --bg-page: #FFFDF2;
+  /* Playful Tactile Learning Palette */
+  --bg-page: #FFFDF6;
   --bg-card: #FFFFFF;
-  --bg-muted: #F2EFE5;
-  --bg-tab-active: #FFFDF2;
+  --bg-muted: #EFECE1;
+  --bg-tab-active: #FFFFFF;
 
-  --color-primary: #007AFF;
-  --color-primary-hover: #0062D6;
+  --color-primary: #4F46E5;
+  --color-primary-hover: #4338CA;
+  --color-primary-shadow: #3730A3;
 
-  --color-text-dark: #2C3539;
-  --color-text-secondary: #6B7280;
-  --color-text-muted: #71717A;
+  --color-success: #10B981;
+  --color-success-shadow: #047857;
+  --color-warning: #F59E0B;
+  --color-warning-shadow: #B45309;
+  --color-danger: #EF4444;
+  --color-danger-shadow: #B91C1C;
 
-  --border-color: #E5E2D8;
+  --color-text-dark: #1E293B;
+  --color-text-secondary: #64748B;
+  --color-text-muted: #94A3B8;
+
+  --border-color: #E7E2D3;
 
   /* UI Spacing & Rounding */
   --card-radius: 24px;
@@ -20,7 +28,7 @@
   --button-radius: 16px;
 
   /* Shadows */
-  --card-shadow: 0 10px 30px rgba(0, 0, 0, 0.06);
+  --card-shadow: 0 8px 24px rgba(30, 41, 59, 0.06);
 }
 
 * {
@@ -31,11 +39,151 @@ body {
   margin: 0;
   background-color: var(--bg-page);
   color: var(--color-text-dark);
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans Devanagari', sans-serif;
+  font-family: 'Nunito', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Noto Sans Devanagari', sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
+/* Tactile Card & 3D Push-Buttons */
+.card-tactile {
+  background: var(--bg-card);
+  border: 2px solid var(--border-color);
+  border-bottom-width: 5px;
+  border-radius: var(--card-radius);
+  box-shadow: var(--card-shadow);
+}
+
+.btn-tactile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 2px solid transparent;
+  border-bottom-width: 4px;
+  border-radius: var(--button-radius);
+  font-family: inherit;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.1s ease, border-bottom-width 0.1s ease, filter 0.15s ease, background-color 0.15s ease;
+}
+
+.btn-tactile:hover:not(:disabled) {
+  filter: brightness(1.04);
+}
+
+.btn-tactile:active:not(:disabled) {
+  transform: translateY(2px);
+  border-bottom-width: 2px;
+}
+
+.btn-tactile:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: var(--color-primary);
+  border-color: var(--color-primary-shadow);
+  color: #FFFFFF;
+}
+
+.btn-success {
+  background: var(--color-success);
+  border-color: var(--color-success-shadow);
+  color: #FFFFFF;
+}
+
+.btn-warning {
+  background: var(--color-warning);
+  border-color: var(--color-warning-shadow);
+  color: #FFFFFF;
+}
+
+.btn-danger {
+  background: var(--color-danger);
+  border-color: var(--color-danger-shadow);
+  color: #FFFFFF;
+}
+
+.btn-secondary {
+  background: #FFFFFF;
+  border-color: var(--border-color);
+  color: var(--color-text-dark);
+}
+
+.option-tactile {
+  border: 2px solid var(--border-color);
+  border-bottom-width: 4px;
+  border-radius: 18px;
+  transition: transform 0.1s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.option-tactile:hover:not(:disabled) {
+  border-color: #A5B4FC;
+  background-color: #F8FAFC;
+}
+
+.option-tactile:active:not(:disabled) {
+  transform: translateY(2px);
+  border-bottom-width: 2px;
+}
+
+/* 3D Flip Card */
+.flip-scene {
+  perspective: 1100px;
+}
+
+.flip-inner {
+  position: relative;
+  width: 100%;
+  min-height: 330px;
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  transform-style: preserve-3d;
+}
+
+.flip-inner.is-flipped {
+  transform: rotateY(180deg);
+}
+
+.flip-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.flip-back {
+  transform: rotateY(180deg);
+}
+
+/* Confetti & Entrance Animations */
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes popIn {
+  0% { opacity: 0; transform: scale(0.85); }
+  60% { opacity: 1; transform: scale(1.06); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes confettiFall {
+  0% { opacity: 1; transform: translateY(-16px) rotate(0deg); }
+  100% { opacity: 0; transform: translateY(110px) rotate(280deg); }
+}
+
+.confetti-piece {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  animation: confettiFall 1.8s ease-out forwards;
+  pointer-events: none;
+}
+
+/* Responsive table wrapper */
+.table-scroll {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }

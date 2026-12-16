@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
+import { ArrowRight, GraduationCap, ShieldCheck, Sparkles } from 'lucide-react';
 import axiosClient from '../api/axiosClient';
 
 export default function Login({ onAuthSuccess, onLoginSuccess }) {
@@ -151,32 +152,31 @@ export default function Login({ onAuthSuccess, onLoginSuccess }) {
     <div
       style={{
         minHeight: '100vh',
-        backgroundColor: '#FAF8F2',
+        backgroundColor: 'var(--bg-page)',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
         padding: '2rem 1rem',
-        fontFamily:
-          '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Nunito", sans-serif',
       }}
     >
       {/* Header Badges */}
       <div
         style={{
-          display: 'flex',
+          display: 'inline-flex',
           alignItems: 'center',
-          justifyContent: 'center',
-          gap: '14px',
-          fontSize: '3rem',
-          marginBottom: '0.75rem',
+          gap: '10px',
+          padding: '8px 16px',
+          borderRadius: '999px',
+          background: '#EEF2FF',
+          border: '2px solid #C7D2FE',
+          color: 'var(--color-primary)',
+          fontWeight: 800,
+          fontSize: '0.85rem',
+          marginBottom: '1rem',
         }}
       >
-        <span>🎒</span>
-        <span style={{ transform: 'rotate(-10deg)', display: 'inline-block' }}>
-          ✏️
-        </span>
-        <span>⭐</span>
+        <Sparkles size={16} /> Academic Exams &amp; Language Studio
       </div>
 
       {/* Title & Subtitle */}
@@ -185,7 +185,7 @@ export default function Login({ onAuthSuccess, onLoginSuccess }) {
           margin: '0 0 0.5rem 0',
           fontSize: '2.5rem',
           fontWeight: 900,
-          color: '#0084FF',
+          color: 'var(--color-primary)',
           letterSpacing: '-0.02em',
           textAlign: 'center',
         }}
@@ -195,35 +195,34 @@ export default function Login({ onAuthSuccess, onLoginSuccess }) {
       <p
         style={{
           margin: '0 0 2rem 0',
-          color: '#5B6770',
+          color: 'var(--color-text-secondary)',
           fontSize: '1.05rem',
-          fontWeight: 500,
+          fontWeight: 600,
           textAlign: 'center',
         }}
       >
-        Practise, play and get ready — one quiz at a time!
+        Practise, play and master subjects &amp; languages — one card at a time!
       </p>
 
       {/* Auth Card */}
       <div
+        className="card-tactile"
         style={{
-          background: '#FFFFFF',
           borderRadius: '28px',
           width: '100%',
           maxWidth: '430px',
           padding: '2rem',
-          border: '1px solid #ECE7D8',
-          boxShadow: '0 12px 32px rgba(44, 53, 57, 0.06)',
           boxSizing: 'border-box',
         }}
       >
         {/* Segmented Control */}
         <div
           style={{
-            background: '#EFECE1',
-            borderRadius: '24px',
-            padding: '4px',
+            background: 'var(--bg-muted)',
+            borderRadius: '20px',
+            padding: '5px',
             display: 'flex',
+            gap: '4px',
             marginBottom: '1.75rem',
           }}
         >
@@ -234,12 +233,12 @@ export default function Login({ onAuthSuccess, onLoginSuccess }) {
               flex: 1,
               padding: '10px 0',
               border: 'none',
-              borderRadius: '20px',
+              borderRadius: '16px',
               fontSize: '0.95rem',
-              fontWeight: 700,
+              fontWeight: 800,
               cursor: 'pointer',
               background: roleTab === 'student' ? '#FFFFFF' : 'transparent',
-              color: roleTab === 'student' ? '#2C3539' : '#7A838A',
+              color: roleTab === 'student' ? 'var(--color-primary)' : 'var(--color-text-secondary)',
               boxShadow:
                 roleTab === 'student'
                   ? '0 2px 8px rgba(0, 0, 0, 0.08)'
@@ -251,7 +250,7 @@ export default function Login({ onAuthSuccess, onLoginSuccess }) {
               gap: '6px',
             }}
           >
-            <span>👦</span>
+            <GraduationCap size={18} />
             <span>Student</span>
           </button>
 
@@ -262,12 +261,12 @@ export default function Login({ onAuthSuccess, onLoginSuccess }) {
               flex: 1,
               padding: '10px 0',
               border: 'none',
-              borderRadius: '20px',
+              borderRadius: '16px',
               fontSize: '0.95rem',
-              fontWeight: 700,
+              fontWeight: 800,
               cursor: 'pointer',
               background: roleTab === 'admin' ? '#FFFFFF' : 'transparent',
-              color: roleTab === 'admin' ? '#2C3539' : '#7A838A',
+              color: roleTab === 'admin' ? 'var(--color-primary)' : 'var(--color-text-secondary)',
               boxShadow:
                 roleTab === 'admin'
                   ? '0 2px 8px rgba(0, 0, 0, 0.08)'
@@ -279,7 +278,7 @@ export default function Login({ onAuthSuccess, onLoginSuccess }) {
               gap: '6px',
             }}
           >
-            <span>🛠️</span>
+            <ShieldCheck size={18} />
             <span>Parent / Admin</span>
           </button>
         </div>
@@ -698,22 +697,11 @@ export default function Login({ onAuthSuccess, onLoginSuccess }) {
           <button
             type="submit"
             disabled={isLoading}
+            className="btn-tactile btn-primary"
             style={{
               width: '100%',
               padding: '14px 20px',
-              backgroundColor: '#0084FF',
-              color: '#FFFFFF',
-              border: 'none',
-              borderRadius: '16px',
-              fontSize: '1.15rem',
-              fontWeight: 800,
-              cursor: isLoading ? 'not-allowed' : 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '8px',
-              boxShadow: '0 6px 16px rgba(0, 132, 255, 0.28)',
-              transition: 'transform 0.1s ease, background-color 0.2s ease',
+              fontSize: '1.1rem',
             }}
           >
             {isLoading ? (
@@ -721,12 +709,18 @@ export default function Login({ onAuthSuccess, onLoginSuccess }) {
             ) : roleTab === 'student' ? (
               <>
                 <span>Let's go!</span>
-                <span>🚀</span>
+                <ArrowRight size={18} />
               </>
             ) : isRegistering ? (
-              'Create Parent Account →'
+              <>
+                <span>Create Parent Account</span>
+                <ArrowRight size={18} />
+              </>
             ) : (
-              'Sign In →'
+              <>
+                <span>Sign In</span>
+                <ArrowRight size={18} />
+              </>
             )}
           </button>
         </form>

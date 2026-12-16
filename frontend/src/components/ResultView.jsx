@@ -1,96 +1,175 @@
-import React from 'react';
+import { useState } from 'react';
+import { ArrowLeft, BookOpen, CheckCircle2, Clock, Target, Trophy, XCircle } from 'lucide-react';
+import axiosClient from '../api/axiosClient';
 
-export default function ResultView({ result, onPracticeAgain }) {
-  console.log('ResultView mounted with payload:', result);
+const CONFETTI_COLORS = ['#4F46E5', '#10B981', '#F59E0B', '#EC4899', '#06B6D4', '#8B5CF6'];
+
+export default function ResultView({
+  result,
+  student,
+  chapter,
+  isMistakesMode = false,
+  onPracticeAgain,
+  onPracticeMistakes,
+}) {
+  const [loadingMistakes, setLoadingMistakes] = useState(false);
+  const [mistakesError, setMistakesError] = useState('');
 
   const score = Number(result?.score ?? 0);
   const total = Number(result?.total_questions ?? 0);
   const rawPercentage = result?.percentage ?? (total > 0 ? (score / total) * 100 : 0);
   const percentage = Math.round(Number(rawPercentage));
+  const durationSeconds = Number(result?.duration_seconds ?? 0);
   const breakdown = Array.isArray(result?.breakdown) ? result.breakdown : [];
+  const missedCount = breakdown.length > 0
+    ? breakdown.filter((b) => !b.is_correct).length
+    : Math.max(0, total - score);
+
+  const isCelebration = percentage >= 70;
+  const mins = Math.floor(durationSeconds / 60);
+  const secs = durationSeconds % 60;
+  const durationLabel = mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
+
+  const handlePracticeMistakes = async () => {
+    if (!chapter?.id || !student?.id) return;
+    setLoadingMistakes(true);
+    setMistakesError('');
+    try {
+      const res = await axiosClient.post(
+        `/exams/chapters/${chapter.id}/mistakes-deck?student_id=${student.id}`
+      );
+      const qs = Array.isArray(res.data?.questions) ? res.data.questions : [];
+      if (qs.length === 0) {
+        setMistakesError(res.data?.message || 'No mistakes found to practice!');
+      } else {
+        onPracticeMistakes?.(qs, chapter);
+      }
+    } catch (err) {
+      setMistakesError(err.response?.data?.detail || 'Could not load mistakes deck.');
+    } finally {
+      setLoadingMistakes(false);
+    }
+  };
 
   return (
-    <div style={{ maxWidth: '800px', margin: '2rem auto', padding: '0 1.5rem 3rem' }}>
+    <div style={{ maxWidth: '820px', margin: '2rem auto', padding: '0 1.25rem 3.5rem' }}>
       {/* Score Summary Card */}
       <div
+        className="card-tactile"
         style={{
-          background: 'var(--bg-card, #ffffff)',
-          borderRadius: 'var(--card-radius, 24px)',
-          border: '1px solid var(--border-color, #E5E2D8)',
-          boxShadow: 'var(--card-shadow, 0 10px 30px rgba(0, 0, 0, 0.06))',
           padding: '2.5rem 2rem',
           textAlign: 'center',
           marginBottom: '2rem',
+          position: 'relative',
+          overflow: 'hidden',
+          animation: 'popIn 0.3s ease',
         }}
       >
-        <span style={{ fontSize: '3rem', display: 'block', marginBottom: '0.5rem' }}>
-          {percentage >= 70 ? '🏆' : '📚'}
-        </span>
+        {/* Lightweight CSS Confetti Burst on >= 70% */}
+        {isCelebration &&
+          Array.from({ length: 14 }).map((_, i) => (
+            <span
+              key={i}
+              className="confetti-piece"
+              style={{
+                left: `${6 + ((i * 7) % 88)}%`,
+                top: `${(i % 3) * 8}px`,
+                backgroundColor: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+                animationDelay: `${(i % 5) * 0.12}s`,
+              }}
+            />
+          ))}
 
-        <h2 style={{ margin: '0 0 6px 0', fontSize: '1.8rem', color: 'var(--color-text-dark, #2C3539)' }}>
-          {percentage >= 70 ? 'Great Job!' : 'Keep Practicing!'}
+        <div
+          style={{
+            width: '72px',
+            height: '72px',
+            borderRadius: '22px',
+            background: isCelebration ? '#FEF3C7' : '#EEF2FF',
+            border: `2px solid ${isCelebration ? '#FDE68A' : '#C7D2FE'}`,
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginBottom: '1rem',
+          }}
+        >
+          {isCelebration ? <Trophy size={36} color="#D97706" /> : <BookOpen size={36} color="#4F46E5" />}
+        </div>
+
+        <h2 style={{ margin: '0 0 6px 0', fontSize: '1.9rem', fontWeight: 900, color: 'var(--color-text-dark)' }}>
+          {isCelebration ? 'Great Job!' : 'Keep Practicing!'}
         </h2>
 
-        <p style={{ color: 'var(--color-text-secondary, #6B7280)', margin: '0 0 1.5rem 0', fontSize: '1rem' }}>
+        <p style={{ color: 'var(--color-text-secondary)', margin: '0 0 1.5rem 0', fontSize: '1.02rem' }}>
           You scored <strong>{score}</strong> out of <strong>{total}</strong> questions.
         </p>
 
         <div
           style={{
-            display: 'inline-block',
-            padding: '12px 32px',
-            borderRadius: '16px',
-            background: 'var(--bg-muted, #F2EFE5)',
-            border: '1px solid var(--border-color, #E5E2D8)',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '18px',
+            padding: '14px 28px',
+            borderRadius: '20px',
+            background: '#F8FAFC',
+            border: '2px solid var(--border-color)',
           }}
         >
           <span
             style={{
-              fontSize: '2.2rem',
-              fontWeight: 800,
-              color: percentage >= 70 ? '#16a34a' : '#ea580c',
+              fontSize: '2.25rem',
+              fontWeight: 900,
+              color: isCelebration ? 'var(--color-success)' : 'var(--color-warning)',
             }}
           >
             {percentage}%
           </span>
+          {durationSeconds > 0 && (
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '0.9rem', fontWeight: 700, color: 'var(--color-text-secondary)' }}>
+              <Clock size={16} /> {durationLabel}
+            </span>
+          )}
         </div>
 
-        <div style={{ marginTop: '2rem' }}>
+        {mistakesError && (
+          <p style={{ color: 'var(--color-danger)', fontWeight: 700, fontSize: '0.88rem', marginTop: '1rem' }}>
+            {mistakesError}
+          </p>
+        )}
+
+        <div style={{ marginTop: '2rem', display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap' }}>
+          {missedCount > 0 && !isMistakesMode && chapter?.id && student?.id && onPracticeMistakes && (
+            <button
+              type="button"
+              disabled={loadingMistakes}
+              onClick={handlePracticeMistakes}
+              className="btn-tactile btn-warning"
+              style={{ padding: '12px 24px', fontSize: '0.98rem' }}
+            >
+              <Target size={17} />
+              {loadingMistakes ? 'Loading Mistakes...' : `Practice My Mistakes (${missedCount})`}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onPracticeAgain}
-            style={{
-              padding: '12px 28px',
-              background: 'var(--color-primary, #007AFF)',
-              color: '#ffffff',
-              border: 'none',
-              borderRadius: 'var(--button-radius, 16px)',
-              fontWeight: 700,
-              fontSize: '1rem',
-              cursor: 'pointer',
-            }}
+            className="btn-tactile btn-primary"
+            style={{ padding: '12px 26px', fontSize: '0.98rem' }}
           >
-            ← Practice Another Deck
+            <ArrowLeft size={17} /> Back to Dashboard
           </button>
         </div>
       </div>
 
       {/* Review Breakdown */}
       {breakdown.length > 0 && (
-        <div
-          style={{
-            background: 'var(--bg-card, #ffffff)',
-            borderRadius: 'var(--card-radius, 24px)',
-            border: '1px solid var(--border-color, #E5E2D8)',
-            boxShadow: 'var(--card-shadow, 0 10px 30px rgba(0, 0, 0, 0.06))',
-            padding: '2rem',
-          }}
-        >
-          <h3 style={{ margin: '0 0 1.5rem 0', fontSize: '1.25rem', color: 'var(--color-text-dark, #2C3539)' }}>
+        <div className="card-tactile" style={{ padding: '1.75rem' }}>
+          <h3 style={{ margin: '0 0 1.25rem 0', fontSize: '1.25rem', fontWeight: 800, color: 'var(--color-text-dark)' }}>
             Review Summary
           </h3>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             {breakdown.map((item, idx) => {
               const isItemCorrect = Boolean(item.is_correct);
 
@@ -98,32 +177,35 @@ export default function ResultView({ result, onPracticeAgain }) {
                 <div
                   key={idx}
                   style={{
-                    padding: '1.2rem',
-                    borderRadius: 'var(--input-radius, 14px)',
-                    border: `1.5px solid ${isItemCorrect ? '#bbf7d0' : '#fecaca'}`,
-                    background: isItemCorrect ? '#f0fdf4' : '#fef2f2',
+                    padding: '1.15rem 1.25rem',
+                    borderRadius: '16px',
+                    border: `2px solid ${isItemCorrect ? '#A7F3D0' : '#FECACA'}`,
+                    background: isItemCorrect ? '#ECFDF5' : '#FEF2F2',
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
-                    <span style={{ fontWeight: 700, fontSize: '0.95rem' }}>Question {idx + 1}</span>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                    <span style={{ fontWeight: 800, fontSize: '0.92rem' }}>Question {idx + 1}</span>
                     <span
                       style={{
-                        fontWeight: 700,
-                        fontSize: '0.85rem',
-                        color: isItemCorrect ? '#16a34a' : '#dc2626',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        fontWeight: 800,
+                        fontSize: '0.84rem',
+                        color: isItemCorrect ? '#047857' : '#B91C1C',
                       }}
                     >
-                      {isItemCorrect ? '✓ Correct' : '✗ Incorrect / Skipped'}
+                      {isItemCorrect ? <><CheckCircle2 size={15} /> Correct</> : <><XCircle size={15} /> Incorrect / Skipped</>}
                     </span>
                   </div>
 
-                  <p style={{ margin: '0 0 8px 0', fontSize: '1rem', color: 'var(--color-text-dark, #2C3539)' }}>
+                  <p style={{ margin: '0 0 8px 0', fontSize: '1rem', fontWeight: 700, color: 'var(--color-text-dark)' }}>
                     {item.question_text || `Question #${item.question_id}`}
                   </p>
 
-                  <div style={{ fontSize: '0.85rem', color: 'var(--color-text-secondary, #6B7280)' }}>
+                  <div style={{ fontSize: '0.88rem', color: 'var(--color-text-secondary)' }}>
                     Your answer: <strong>{item.selected_answer || 'Skipped'}</strong> | Correct answer:{' '}
-                    <strong style={{ color: '#16a34a' }}>{item.correct_answer}</strong>
+                    <strong style={{ color: '#047857' }}>{item.correct_answer}</strong>
                   </div>
                 </div>
               );
