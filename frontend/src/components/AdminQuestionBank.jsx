@@ -11,6 +11,7 @@ export default function AdminQuestionBank({ onLogout, onOpenCurriculum }) {
   const [filterChapterId, setFilterChapterId] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('');
   const [selectedDifficulty, setSelectedDifficulty] = useState('');
+  const [includeGenerated, setIncludeGenerated] = useState(false);
 
   // Modals
   const [showModal, setShowModal] = useState(false);
@@ -68,6 +69,7 @@ export default function AdminQuestionBank({ onLogout, onOpenCurriculum }) {
 
     if (selectedStatus) params.status = selectedStatus;
     if (selectedDifficulty) params.difficulty = selectedDifficulty;
+    if (includeGenerated) params.include_generated = true;
 
     axiosClient
       .get('/admin/questions', { params })
@@ -77,7 +79,7 @@ export default function AdminQuestionBank({ onLogout, onOpenCurriculum }) {
 
   useEffect(() => {
     fetchQuestions();
-  }, [filterClassId, filterSubjectId, filterChapterId, selectedStatus, selectedDifficulty]);
+  }, [filterClassId, filterSubjectId, filterChapterId, selectedStatus, selectedDifficulty, includeGenerated]);
 
   // Derived options for Filter Bar
   const filterSelectedClass = curriculumTree.find((c) => String(c.id) === String(filterClassId));
@@ -107,6 +109,7 @@ export default function AdminQuestionBank({ onLogout, onOpenCurriculum }) {
     setFilterChapterId('');
     setSelectedStatus('');
     setSelectedDifficulty('');
+    setIncludeGenerated(false);
   };
 
   // Derived options for Modals
@@ -498,6 +501,17 @@ export default function AdminQuestionBank({ onLogout, onOpenCurriculum }) {
             </select>
           </div>
         </div>
+        <div style={{ marginTop: '12px', paddingTop: '10px', borderTop: '1px solid #f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '0.88rem', fontWeight: 600, color: '#475569' }}>
+            <input
+              type="checkbox"
+              checked={includeGenerated}
+              onChange={(e) => setIncludeGenerated(e.target.checked)}
+              style={{ width: '16px', height: '16px', accentColor: '#0e7490', cursor: 'pointer' }}
+            />
+            Show Dynamic Questions (auto-generated math deck items)
+          </label>
+        </div>
       </div>
 
       {/* Questions Data Table */}
@@ -529,7 +543,18 @@ export default function AdminQuestionBank({ onLogout, onOpenCurriculum }) {
               questions.map((q) => (
                 <tr key={q.id} style={{ borderBottom: '1px solid #f1f5f9', fontSize: '0.95rem' }}>
                   <td style={{ padding: '14px 16px', color: '#94a3b8' }}>#{q.id}</td>
-                  <td style={{ padding: '14px 16px', fontWeight: 600, maxWidth: '380px' }}>{q.text}</td>
+                  <td style={{ padding: '14px 16px', fontWeight: 600, maxWidth: '380px' }}>
+                    {q.text}
+                    {q.is_generated && (
+                      <span style={{
+                        marginLeft: '8px', padding: '2px 8px', borderRadius: '999px',
+                        background: '#ecfeff', color: '#0e7490', border: '1px solid #a5f3fc',
+                        fontSize: '0.72rem', fontWeight: 700, verticalAlign: 'middle',
+                      }}>
+                        Dynamic
+                      </span>
+                    )}
+                  </td>
                   <td style={{ padding: '14px 16px', color: '#475569' }}>{q.chapter_name}</td>
                   <td style={{ padding: '14px 16px' }}>{q.difficulty}</td>
                   <td style={{ padding: '14px 16px' }}>

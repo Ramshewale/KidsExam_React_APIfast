@@ -5,6 +5,7 @@ import {
   Clock,
   Lightbulb,
   SkipForward,
+  Sparkles,
   Target,
   Volume2,
   X,
@@ -383,6 +384,16 @@ export default function TestSession({
               fontSize: '0.78rem', fontWeight: 800,
             }}>
               {currentQuestion.difficulty}
+            </span>
+          )}
+          {currentQuestion.is_generated && (
+            <span style={{
+              display: 'inline-flex', alignItems: 'center', gap: '4px',
+              padding: '5px 11px', borderRadius: '999px',
+              background: '#ECFEFF', border: '1.5px solid #A5F3FC',
+              color: '#0E7490', fontSize: '0.76rem', fontWeight: 800,
+            }}>
+              <Sparkles size={13} /> Fresh
             </span>
           )}
           <span style={{

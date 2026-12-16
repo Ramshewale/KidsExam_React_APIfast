@@ -1,6 +1,7 @@
+from datetime import datetime
 import enum
 from database import Base
-from sqlalchemy import JSON, Column, Enum, ForeignKey, Integer, String, Text, SmallInteger
+from sqlalchemy import JSON, Boolean, Column, DateTime, Enum, ForeignKey, Integer, String, Text, SmallInteger
 from sqlalchemy.orm import relationship
 
 
@@ -38,6 +39,8 @@ class Question(Base):
     difficulty = Column(String(50), default="Medium")
     explanation = Column(Text, nullable=True)
     metadata_json = Column(JSON, nullable=True)
+    is_generated = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=True)
     status = Column(Enum(QuestionStatus), default=QuestionStatus.ACTIVE, nullable=False)
 
     chapter = relationship("Chapter", back_populates="questions")

@@ -1,5 +1,6 @@
+import os
 import random
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
@@ -14,6 +15,11 @@ from schemas.exam_schemas import (
     AnswerCheckResponse,
     FinalizeSessionRequest,
     ExamSubmission,
+)
+from services.math_generator import (
+    match_math_topic,
+    generate_questions_for_topic,
+    _norm_text,
 )
 
 
@@ -39,11 +45,30 @@ def is_student_subscription_active(db: Session, student_id: Optional[int] = None
     return False
 
 
+def _prune_stale_generated_questions(db: Session, max_age_hours: int = 24):
+    """Remove unattempted dynamic math questions older than max_age_hours to keep DB lean."""
+    cutoff = datetime.utcnow() - timedelta(hours=max_age_hours)
+    used_ids_subq = db.query(TestAttemptItem.question_id).distinct()
+    deleted = (
+        db.query(Question)
+        .filter(
+            Question.is_generated == True,
+            Question.created_at < cutoff,
+            Question.id.not_in(used_ids_subq),
+        )
+        .delete(synchronize_session=False)
+    )
+    if deleted:
+        db.commit()
+
+
 # Retrieve active questions for a chapter: 20-question randomized deck (40% Hard, 40% Medium, 20% Easy)
+# Uses 70% dynamic procedural math + 30% curated bank for matched math chapters when enabled.
 def list_active_questions_by_chapter(db: Session, chapter_id: int, deck_size: int = 20, student_id: Optional[int] = None):
+    target_ch = db.query(Chapter).filter(Chapter.id == chapter_id).first()
+
     # Enforce soft paywall: locked chapters cannot be queried
     if student_id and not is_student_subscription_active(db, student_id):
-        target_ch = db.query(Chapter).filter(Chapter.id == chapter_id).first()
         if target_ch:
             first_ch = db.query(Chapter).filter(Chapter.subject_id == target_ch.subject_id).order_by(Chapter.id.asc()).first()
             if first_ch and first_ch.id != target_ch.id:
@@ -56,11 +81,14 @@ def list_active_questions_by_chapter(db: Session, chapter_id: int, deck_size: in
     easy_target = deck_size - (hard_target + medium_target)  # 4
 
     def get_random_by_difficulty(diff_label: str, limit_count: int):
+        if limit_count <= 0:
+            return []
         return (
             db.query(Question)
             .filter(
                 Question.chapter_id == chapter_id,
                 Question.status == QuestionStatus.ACTIVE,
+                Question.is_generated == False,
                 func.lower(Question.difficulty) == diff_label.lower(),
             )
             .order_by(func.random())
@@ -68,14 +96,76 @@ def list_active_questions_by_chapter(db: Session, chapter_id: int, deck_size: in
             .all()
         )
 
-    hard_questions = get_random_by_difficulty("Hard", hard_target)
-    medium_questions = get_random_by_difficulty("Medium", medium_target)
-    easy_questions = get_random_by_difficulty("Easy", easy_target)
+    enable_dynamic = os.getenv("ENABLE_DYNAMIC_MATH", "true").lower() == "true"
+    topic_key = None
+    if enable_dynamic and target_ch and target_ch.subject:
+        topic_key = match_math_topic(target_ch.subject.name, target_ch.name)
 
-    selected = hard_questions + medium_questions + easy_questions
+    if topic_key:
+        _prune_stale_generated_questions(db)
+
+        gen_total = round(deck_size * 0.70)
+        gen_hard = round(hard_target * 0.70)
+        gen_medium = round(medium_target * 0.70)
+        gen_easy = max(0, gen_total - (gen_hard + gen_medium))
+
+        cur_hard_target = max(0, hard_target - gen_hard)
+        cur_medium_target = max(0, medium_target - gen_medium)
+        cur_easy_target = max(0, easy_target - gen_easy)
+
+        cur_hard = get_random_by_difficulty("Hard", cur_hard_target)
+        cur_medium = get_random_by_difficulty("Medium", cur_medium_target)
+        cur_easy = get_random_by_difficulty("Easy", cur_easy_target)
+        curated = cur_hard + cur_medium + cur_easy
+
+        # Preserve overall 40/40/20 difficulty mix if curated bank lacks items in a bucket
+        req_gen_hard = max(0, hard_target - len(cur_hard))
+        req_gen_medium = max(0, medium_target - len(cur_medium))
+        req_gen_easy = max(0, easy_target - len(cur_easy))
+
+        exclude_norms = {_norm_text(q.text) for q in curated if q.text}
+        generated_payloads = generate_questions_for_topic(
+            topic_key,
+            hard_count=req_gen_hard,
+            medium_count=req_gen_medium,
+            easy_count=req_gen_easy,
+            exclude_norms=exclude_norms,
+        )
+
+        now_ts = datetime.utcnow()
+        generated_models = []
+        for item in generated_payloads:
+            q_obj = Question(
+                chapter_id=chapter_id,
+                text=item["text"],
+                options=item["options"],
+                correct_option_index=item["correct_option_index"],
+                correct_answer=item.get("correct_answer"),
+                difficulty=item["difficulty"],
+                question_type=item.get("question_type", "MCQ"),
+                explanation=item.get("explanation"),
+                status=QuestionStatus.ACTIVE,
+                is_generated=True,
+                created_at=now_ts,
+            )
+            db.add(q_obj)
+            generated_models.append(q_obj)
+
+        if generated_models:
+            db.commit()
+            for q_obj in generated_models:
+                db.refresh(q_obj)
+
+        selected = curated + generated_models
+    else:
+        hard_questions = get_random_by_difficulty("Hard", hard_target)
+        medium_questions = get_random_by_difficulty("Medium", medium_target)
+        easy_questions = get_random_by_difficulty("Easy", easy_target)
+        selected = hard_questions + medium_questions + easy_questions
+
     selected_ids = {q.id for q in selected}
 
-    # Fallback fill: If any bucket fell short, top up with remaining active questions
+    # Fallback fill: If any bucket fell short, top up with remaining active curated questions
     if len(selected) < deck_size:
         shortfall = deck_size - len(selected)
         fallback_query = (
@@ -83,6 +173,7 @@ def list_active_questions_by_chapter(db: Session, chapter_id: int, deck_size: in
             .filter(
                 Question.chapter_id == chapter_id,
                 Question.status == QuestionStatus.ACTIVE,
+                Question.is_generated == False,
             )
         )
         if selected_ids:
@@ -91,7 +182,7 @@ def list_active_questions_by_chapter(db: Session, chapter_id: int, deck_size: in
         fallback_questions = fallback_query.order_by(func.random()).limit(shortfall).all()
         selected.extend(fallback_questions)
 
-    # Shuffle combined set so difficulties are interspersed
+    # Shuffle combined set so difficulties and generated/curated items are interspersed
     random.shuffle(selected)
     return selected
 
@@ -309,7 +400,8 @@ def get_curriculum_for_class(db: Session, class_id: int, student_id: Optional[in
         for idx, ch in enumerate(sorted_chapters):
             q_count = db.query(Question).filter(
                 Question.chapter_id == ch.id,
-                Question.status == QuestionStatus.ACTIVE
+                Question.status == QuestionStatus.ACTIVE,
+                Question.is_generated == False,
             ).count()
 
             is_sample = (idx == 0)  # First chapter in each subject is the free preview / sample deck
@@ -412,6 +504,7 @@ def get_mistakes_deck_for_chapter(db: Session, chapter_id: int, student_id: int)
             "correct_answer": q.correct_answer,
             "difficulty": q.difficulty,
             "explanation": q.explanation,
+            "is_generated": bool(q.is_generated),
         }
         for q in questions
     ]

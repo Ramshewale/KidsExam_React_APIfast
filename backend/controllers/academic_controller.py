@@ -128,7 +128,10 @@ def get_full_curriculum_tree(db: Session):
                     "id": ch.id,
                     "name": ch.name,
                     "unit_type": ch.unit_type,
-                    "question_count": db.query(Question).filter(Question.chapter_id == ch.id).count(),
+                    "question_count": db.query(Question).filter(
+                        Question.chapter_id == ch.id,
+                        Question.is_generated == False,
+                    ).count(),
                 }
                 for ch in s.chapters
             ]

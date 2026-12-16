@@ -87,8 +87,12 @@ def list_admin_questions(
         chapter_id: Optional[int] = None,
         difficulty: Optional[str] = None,
         status_filter: Optional[str] = None,
+        include_generated: bool = False,
 ):
     query = db.query(Question)
+
+    if not include_generated:
+        query = query.filter(Question.is_generated == False)
 
     # Hierarchical dynamic drill-down
     if chapter_id:
@@ -125,6 +129,7 @@ def list_admin_questions(
             "explanation": q.explanation,
             "metadata_json": q.metadata_json,
             "status": q.status,
+            "is_generated": bool(q.is_generated),
         })
     return response
 

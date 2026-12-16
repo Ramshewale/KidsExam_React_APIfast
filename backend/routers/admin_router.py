@@ -44,6 +44,7 @@ def list_questions(
     chapter_id: Optional[int] = Query(None),
     difficulty: Optional[str] = Query(None),
     status: Optional[str] = Query(None),
+    include_generated: bool = Query(False),
     db: Session = Depends(get_db),
 ):
     return list_admin_questions(
@@ -53,6 +54,7 @@ def list_questions(
         chapter_id=chapter_id,
         difficulty=difficulty,
         status_filter=status,
+        include_generated=include_generated,
     )
 
 

@@ -38,6 +38,7 @@ class QuestionRead(BaseModel):
     difficulty: Optional[str] = "Medium"
     explanation: Optional[str] = None
     metadata_json: Optional[Dict[str, Any]] = None
+    is_generated: Optional[bool] = False
 
     class Config:
         from_attributes = True
@@ -115,6 +116,7 @@ class AdminQuestionCreate(BaseModel):
     difficulty: str = Field(default="Medium")
     explanation: Optional[str] = None
     metadata_json: Optional[Dict[str, Any]] = None
+    is_generated: Optional[bool] = False
     status: QuestionStatusEnum = Field(default=QuestionStatusEnum.DRAFT)
 
 
@@ -149,6 +151,7 @@ class AdminQuestionDetail(BaseModel):
     difficulty: Optional[str] = "Medium"
     explanation: Optional[str] = None
     metadata_json: Optional[Dict[str, Any]] = None
+    is_generated: Optional[bool] = False
     status: QuestionStatusEnum
 
     class Config:

@@ -57,6 +57,8 @@ def ensure_schema_columns():
         ("questions", "correct_option_index", "SMALLINT"),
         ("questions", "explanation", "TEXT"),
         ("questions", "metadata_json", "JSON"),
+        ("questions", "is_generated", "BOOLEAN NOT NULL DEFAULT FALSE"),
+        ("questions", "created_at", "TIMESTAMP"),
         # Users (Parents & Students)
         ("parents", "phone_number", "VARCHAR(20)"),
         ("parents", "city", "VARCHAR(100)"),
