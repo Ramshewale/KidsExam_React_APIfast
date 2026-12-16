@@ -146,7 +146,7 @@ class AdminQuestionDetail(BaseModel):
     options: List[str]
     correct_option_index: Optional[int] = None
     correct_answer: Optional[str] = None
-    difficulty: str
+    difficulty: Optional[str] = "Medium"
     explanation: Optional[str] = None
     metadata_json: Optional[Dict[str, Any]] = None
     status: QuestionStatusEnum

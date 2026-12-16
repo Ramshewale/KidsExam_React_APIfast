@@ -34,7 +34,7 @@ class Question(Base):
     image_url = Column(String(500), nullable=True)
     options = Column(JSON, nullable=False)
     correct_answer = Column(String(255), nullable=True)
-    correct_option_index = Column(SmallInteger, nullable=False)
+    correct_option_index = Column(SmallInteger, nullable=True, default=0)
     difficulty = Column(String(50), default="Medium")
     explanation = Column(Text, nullable=True)
     metadata_json = Column(JSON, nullable=True)
