@@ -54,7 +54,13 @@ def create_subject(db: Session, payload: SubjectCreate):
     if existing:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This subject already exists under this class.")
 
-    new_subj = Subject(class_id=payload.class_id, name=payload.name.strip())
+    new_subj = Subject(
+        class_id=payload.class_id,
+        name=payload.name.strip(),
+        category=payload.category,
+        language_code=payload.language_code,
+        proficiency_level=payload.proficiency_level,
+    )
     db.add(new_subj)
     db.commit()
     db.refresh(new_subj)
@@ -88,7 +94,12 @@ def create_chapter(db: Session, payload: ChapterCreate):
     if existing:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This chapter already exists under this subject.")
 
-    new_ch = Chapter(subject_id=payload.subject_id, name=payload.name.strip())
+    new_ch = Chapter(
+        subject_id=payload.subject_id,
+        name=payload.name.strip(),
+        unit_type=payload.unit_type,
+        lesson_content=payload.lesson_content,
+    )
     db.add(new_ch)
     db.commit()
     db.refresh(new_ch)
@@ -116,6 +127,7 @@ def get_full_curriculum_tree(db: Session):
                 {
                     "id": ch.id,
                     "name": ch.name,
+                    "unit_type": ch.unit_type,
                     "question_count": db.query(Question).filter(Question.chapter_id == ch.id).count(),
                 }
                 for ch in s.chapters
@@ -123,6 +135,9 @@ def get_full_curriculum_tree(db: Session):
             subjects_data.append({
                 "id": s.id,
                 "name": s.name,
+                "category": s.category,
+                "language_code": s.language_code,
+                "proficiency_level": s.proficiency_level,
                 "chapters": chapters_data,
             })
         tree.append({

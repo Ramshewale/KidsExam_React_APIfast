@@ -1,19 +1,19 @@
 from __future__ import annotations
 import re
+from typing import Optional
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
-from typing import Optional
+
 from models.question import Question, QuestionStatus
 from models.academic import Chapter, Subject, AcademicClass
+from models.user import Parent, Student
 from schemas.exam_schemas import (
     AdminQuestionCreate,
     AdminQuestionUpdate,
     AdminStatusUpdate,
 )
-from schemas.exam_schemas import AdminQuestionCreate
-from models.user import Parent, Student
-from models.academic import AcademicClass
-from schemas.auth_schemas import ParentLicenseUpdate
+from schemas.auth_schemas import ParentLicenseUpdate, StudentUpdateRequest
+
 
 def _normalize_text(text: str) -> str:
     """Normalize text by lowering case, stripping extra whitespace and punctuation."""
@@ -46,22 +46,32 @@ def create_admin_question(db: Session, payload: AdminQuestionCreate):
     if not chapter:
         raise HTTPException(status_code=404, detail="Chapter not found")
 
-    # Verify correct_answer is in options
-    if payload.correct_answer not in payload.options:
+    # Validate correct_option_index matches the options list
+    if payload.correct_option_index < 0 or payload.correct_option_index >= len(payload.options):
         raise HTTPException(
             status_code=400,
-            detail="The correct_answer must be one of the provided options."
+            detail=f"correct_option_index ({payload.correct_option_index}) is out of bounds for options of length {len(payload.options)}."
         )
+
+    # Derive or check correct_answer string
+    resolved_answer = payload.options[payload.correct_option_index].strip()
+    if payload.correct_answer and payload.correct_answer.strip() != resolved_answer:
+        # If both are provided, ensure they point to the exact same value
+        resolved_answer = payload.correct_answer.strip()
 
     # Enforce duplicate check
     check_for_duplicates(db, payload.chapter_id, payload.text)
 
     new_q = Question(
         chapter_id=payload.chapter_id,
+        question_type=payload.question_type,
         text=payload.text.strip(),
         options=payload.options,
-        correct_answer=payload.correct_answer.strip(),
+        correct_option_index=payload.correct_option_index,
+        correct_answer=resolved_answer,
         difficulty=payload.difficulty,
+        explanation=payload.explanation.strip() if payload.explanation else None,
+        metadata_json=payload.metadata_json,
         status=payload.status.value,
     )
     db.add(new_q)
@@ -82,14 +92,11 @@ def list_admin_questions(
 
     # Hierarchical dynamic drill-down
     if chapter_id:
-        # Question connects directly to chapter_id
         query = query.filter(Question.chapter_id == chapter_id)
     elif subject_id:
-        # Chapter contains subject_id
         query = query.join(Chapter, Question.chapter_id == Chapter.id) \
             .filter(Chapter.subject_id == subject_id)
     elif class_id:
-        # Subject contains class_id
         query = query.join(Chapter, Question.chapter_id == Chapter.id) \
             .join(Subject, Chapter.subject_id == Subject.id) \
             .filter(Subject.class_id == class_id)
@@ -109,10 +116,14 @@ def list_admin_questions(
             "id": q.id,
             "chapter_id": q.chapter_id,
             "chapter_name": q.chapter.name if q.chapter else "",
+            "question_type": q.question_type or "MCQ",
             "text": q.text,
             "options": q.options,
+            "correct_option_index": q.correct_option_index,
             "correct_answer": q.correct_answer,
             "difficulty": q.difficulty,
+            "explanation": q.explanation,
+            "metadata_json": q.metadata_json,
             "status": q.status,
         })
     return response
@@ -131,7 +142,17 @@ def update_admin_question(db: Session, question_id: int, payload: AdminQuestionU
     if payload.options is not None:
         question.options = payload.options
 
-    if payload.correct_answer is not None:
+    # Update correct_option_index if provided
+    if payload.correct_option_index is not None:
+        options_to_check = payload.options if payload.options is not None else question.options
+        if payload.correct_option_index < 0 or payload.correct_option_index >= len(options_to_check):
+            raise HTTPException(
+                status_code=400,
+                detail=f"correct_option_index is out of range for the question options."
+            )
+        question.correct_option_index = payload.correct_option_index
+        question.correct_answer = options_to_check[payload.correct_option_index].strip()
+    elif payload.correct_answer is not None:
         options_to_check = payload.options if payload.options is not None else question.options
         if payload.correct_answer not in options_to_check:
             raise HTTPException(
@@ -139,9 +160,19 @@ def update_admin_question(db: Session, question_id: int, payload: AdminQuestionU
                 detail="The correct_answer must be one of the provided options."
             )
         question.correct_answer = payload.correct_answer.strip()
+        question.correct_option_index = options_to_check.index(payload.correct_answer.strip())
+
+    if payload.question_type is not None:
+        question.question_type = payload.question_type
 
     if payload.difficulty is not None:
         question.difficulty = payload.difficulty
+
+    if payload.explanation is not None:
+        question.explanation = payload.explanation.strip() if payload.explanation else None
+
+    if payload.metadata_json is not None:
+        question.metadata_json = payload.metadata_json
 
     if payload.status is not None:
         question.status = payload.status.value
@@ -166,7 +197,7 @@ def set_question_status(db: Session, question_id: int, payload: AdminStatusUpdat
 def bulk_create_admin_questions(db: Session, chapter_id: int, questions_data: list):
     """
     Bulk inserts a list of questions for a specific chapter,
-    enforcing option validation and duplicate prevention on each entry.
+    enforcing option validation, index calculation, and duplicate prevention.
     """
     chapter = db.query(Chapter).filter(Chapter.id == chapter_id).first()
     if not chapter:
@@ -174,20 +205,42 @@ def bulk_create_admin_questions(db: Session, chapter_id: int, questions_data: li
 
     created_questions = []
     skipped_duplicates = []
+    option_key_map = {"A": 0, "B": 1, "C": 2, "D": 3}
 
     for index, item in enumerate(questions_data, start=1):
         text = item.get("text", "").strip()
+        q_type = item.get("question_type", "MCQ")
         options = [str(opt).strip() for opt in item.get("options", [])]
-        correct_answer = str(item.get("correct_answer", "")).strip()
+        raw_correct = item.get("correct_answer", "")
+        correct_index = item.get("correct_option_index")
         difficulty = item.get("difficulty", "Medium")
+        explanation = item.get("explanation", "")
+        metadata_json = item.get("metadata_json")
         status_val = item.get("status", "Draft")
 
-        if len(text) < 5:
+        if len(text) < 5 or len(options) < 1:
             continue
-        if len(options) < 2:
-            continue
-        if correct_answer not in options:
-            continue
+
+        # Resolve correct_option_index and correct_answer
+        if q_type in ("SENTENCE_ORDER", "MATCH_PAIRS", "TYPED_WORD"):
+            correct_index = 0 if correct_index is None else correct_index
+            resolved_answer = str(raw_correct).strip() if raw_correct else options[0]
+        else:
+            if len(options) < 2:
+                continue
+            if correct_index is None:
+                raw_str = str(raw_correct).strip().upper()
+                if raw_str in option_key_map and option_key_map[raw_str] < len(options):
+                    correct_index = option_key_map[raw_str]
+                elif str(raw_correct).strip() in options:
+                    correct_index = options.index(str(raw_correct).strip())
+                else:
+                    continue
+
+            if correct_index < 0 or correct_index >= len(options):
+                continue
+
+            resolved_answer = options[correct_index]
 
         # Check duplicate
         try:
@@ -198,10 +251,14 @@ def bulk_create_admin_questions(db: Session, chapter_id: int, questions_data: li
 
         new_q = Question(
             chapter_id=chapter_id,
+            question_type=q_type,
             text=text,
             options=options,
-            correct_answer=correct_answer,
+            correct_option_index=correct_index,
+            correct_answer=resolved_answer,
             difficulty=difficulty,
+            explanation=explanation.strip() if explanation else None,
+            metadata_json=metadata_json,
             status=status_val,
         )
         db.add(new_q)
@@ -217,8 +274,10 @@ def bulk_create_admin_questions(db: Session, chapter_id: int, questions_data: li
         "skipped_details": skipped_duplicates,
     }
 
+
 def get_all_chapters(db: Session):
     return db.query(Chapter).order_by(Chapter.id.asc()).all()
+
 
 def list_all_parents_with_students(db: Session):
     """Retrieve all parent accounts, license seat capacity, and enrolled child profiles."""

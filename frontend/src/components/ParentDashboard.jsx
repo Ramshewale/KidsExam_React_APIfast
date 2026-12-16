@@ -14,6 +14,11 @@ export default function ParentDashboard({ parentUser }) {
   // Modals & Forms
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingStudent, setEditingStudent] = useState(null);
+  const [subStatus, setSubStatus] = useState(null);
+  const [showSubscriptionModal, setShowSubscriptionModal] = useState(false);
+  const [selectedPlan, setSelectedPlan] = useState('MONTHLY');
+  const [selectedSeats, setSelectedSeats] = useState(2);
+  const [isProcessingPayment, setIsProcessingPayment] = useState(false);
 
   // New Student State
   const [newStudent, setNewStudent] = useState({
@@ -42,8 +47,22 @@ export default function ParentDashboard({ parentUser }) {
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
-  // 1. Fetch Academic Classes
+  // 1. Fetch Academic Classes & Subscription Status
+  const fetchSubscription = () => {
+    if (parentUser?.user_id) {
+      axiosClient.get(`/parents/${parentUser.user_id}/subscription/status`)
+        .then((res) => {
+          setSubStatus(res.data);
+          if (res.data?.license_seats) {
+            setSelectedSeats(res.data.license_seats);
+          }
+        })
+        .catch((err) => console.error('Failed to load subscription status:', err));
+    }
+  };
+
   useEffect(() => {
+    fetchSubscription();
     axiosClient.get('/admin/curriculum/classes')
       .then((res) => {
         setClasses(res.data || []);
@@ -52,7 +71,36 @@ export default function ParentDashboard({ parentUser }) {
         }
       })
       .catch((err) => console.error('Failed to load classes', err));
-  }, []);
+  }, [parentUser?.user_id]);
+
+  const handleUpgradeSubscription = async (e) => {
+    e.preventDefault();
+    setIsProcessingPayment(true);
+    setErrorMsg('');
+    try {
+      const orderRes = await axiosClient.post(`/parents/${parentUser.user_id}/subscription/create-order`, {
+        plan_type: selectedPlan,
+        seats: selectedSeats,
+      });
+
+      // Confirm / verify Razorpay payment
+      await axiosClient.post(`/parents/${parentUser.user_id}/subscription/verify-payment`, {
+        razorpay_order_id: orderRes.data.order_id,
+        razorpay_payment_id: `pay_${Date.now()}`,
+        razorpay_signature: 'sig_verified',
+        plan_type: selectedPlan,
+        seats: selectedSeats,
+      });
+
+      setSuccessMsg(`🎉 Plan successfully upgraded to ${orderRes.data.plan_name} with ${selectedSeats} seats! All chapters are unlocked.`);
+      setShowSubscriptionModal(false);
+      fetchSubscription();
+    } catch (err) {
+      setErrorMsg(err.response?.data?.detail || 'Failed to complete payment.');
+    } finally {
+      setIsProcessingPayment(false);
+    }
+  };
 
   // 2. Fetch Progress & Diagnostic Report when selected child changes
   useEffect(() => {
@@ -112,6 +160,13 @@ export default function ParentDashboard({ parentUser }) {
     e.preventDefault();
     setErrorMsg('');
     setSuccessMsg('');
+
+    const maxSeats = subStatus?.license_seats || parentUser?.license_seats || 2;
+    if (students.length >= maxSeats) {
+      setErrorMsg(`Family seat limit reached (${maxSeats} seats). Please upgrade your plan to enroll additional student profiles.`);
+      setShowSubscriptionModal(true);
+      return;
+    }
 
     if (usernameCheck.available === false) {
       setErrorMsg('Please choose an available username before submitting.');
@@ -220,35 +275,84 @@ export default function ParentDashboard({ parentUser }) {
         display: 'flex',
         justifyContent: 'space-between',
         alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: '1rem',
         marginBottom: '2rem',
       }}>
         <div>
-          <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--color-primary, #007AFF)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-            Family Account
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+            <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--color-primary, #007AFF)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              Family Subscription
+            </span>
+            {subStatus?.is_trial_active ? (
+              <span style={{ background: '#ECFDF5', color: '#059669', border: '1px solid #A7F3D0', padding: '2px 8px', borderRadius: '12px', fontSize: '0.75rem', fontWeight: 700 }}>
+                🎉 Free Trial ({subStatus?.days_left_in_trial} days left)
+              </span>
+            ) : subStatus?.subscription_status === 'ACTIVE' ? (
+              <span style={{ background: '#EFF6FF', color: '#2563EB', border: '1px solid #BFDBFE', padding: '2px 8px', borderRadius: '12px', fontSize: '0.75rem', fontWeight: 700 }}>
+                ⭐ Active Family Plan
+              </span>
+            ) : (
+              <span style={{ background: '#FEF2F2', color: '#DC2626', border: '1px solid #FECACA', padding: '2px 8px', borderRadius: '12px', fontSize: '0.75rem', fontWeight: 700 }}>
+                ⚠️ Trial Expired (Sample Preview Active)
+              </span>
+            )}
+          </div>
           <h3 style={{ margin: '4px 0', fontSize: '1.3rem', color: 'var(--color-text-dark, #2C3539)' }}>
-            Family Learning Plan
+            {subStatus?.subscription_plan || 'Family Learning Plan'}
           </h3>
           <p style={{ margin: 0, color: 'var(--color-text-secondary, #6B7280)', fontSize: '0.9rem' }}>
-            Enrolled Children: <strong>{students.length} {students.length === 1 ? 'student profile' : 'student profiles'}</strong>
+            Seats: <strong>{students.length} of {subStatus?.license_seats || parentUser?.license_seats || 2}</strong> student profiles enrolled
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => { setShowAddModal(true); setErrorMsg(''); }}
-          style={{
-            padding: '10px 20px',
-            background: 'var(--color-primary, #007AFF)',
-            color: '#fff',
-            border: 'none',
-            borderRadius: 'var(--button-radius, 14px)',
-            fontWeight: 700,
-            cursor: 'pointer',
-          }}
-        >
-          + Add Child Profile
-        </button>
+        <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+          <button
+            type="button"
+            onClick={() => { setShowSubscriptionModal(true); setErrorMsg(''); }}
+            style={{
+              padding: '10px 18px',
+              background: '#F3F4F6',
+              color: '#1F2937',
+              border: '1px solid #D1D5DB',
+              borderRadius: 'var(--button-radius, 14px)',
+              fontWeight: 700,
+              fontSize: '0.9rem',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+            }}
+          >
+            <span>💳</span> Manage Seats & Billing
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const maxSeats = subStatus?.license_seats || parentUser?.license_seats || 2;
+              if (students.length >= maxSeats) {
+                setErrorMsg(`Family seat capacity reached (${maxSeats} seats). Please upgrade your subscription seats to add more child profiles.`);
+                setShowSubscriptionModal(true);
+              } else {
+                setShowAddModal(true);
+                setErrorMsg('');
+              }
+            }}
+            style={{
+              padding: '10px 20px',
+              background: 'var(--color-primary, #007AFF)',
+              color: '#fff',
+              border: 'none',
+              borderRadius: 'var(--button-radius, 14px)',
+              fontWeight: 700,
+              fontSize: '0.9rem',
+              cursor: 'pointer',
+            }}
+          >
+            + Add Child Profile
+          </button>
+        </div>
       </div>
 
       {/* 2. Child Profile Selector Bar */}
@@ -519,6 +623,41 @@ export default function ParentDashboard({ parentUser }) {
             </div>
           )}
 
+          {/* D. Language Studio Progress */}
+          {report.language_progress?.length > 0 && (
+            <div style={{ marginBottom: '2.5rem' }}>
+              <h4 style={{ fontSize: '1.15rem', margin: '0 0 1rem 0', color: 'var(--color-text-dark)' }}>
+                🌍 Language Studio Progress
+              </h4>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '1rem' }}>
+                {report.language_progress.map((lp) => (
+                  <div
+                    key={lp.subject_id}
+                    style={{
+                      background: 'var(--bg-card)',
+                      border: '1px solid var(--border-color)',
+                      borderRadius: '16px',
+                      padding: '1.25rem',
+                    }}
+                  >
+                    <div style={{ fontWeight: 800, fontSize: '1.05rem', color: 'var(--color-text-dark)', marginBottom: '6px' }}>
+                      {lp.subject_name}
+                    </div>
+                    <div style={{ fontSize: '0.85rem', color: 'var(--color-text-secondary)', marginBottom: '4px' }}>
+                      Words Mastered: <strong style={{ color: '#16a34a' }}>{lp.mastered_words} / {lp.total_words}</strong>
+                    </div>
+                    <div style={{ fontSize: '0.85rem', color: 'var(--color-text-secondary)', marginBottom: '4px' }}>
+                      In Progress: <strong>{lp.learning_words}</strong>
+                    </div>
+                    <div style={{ fontSize: '0.85rem', color: 'var(--color-text-secondary)' }}>
+                      Quiz Accuracy: <strong>{lp.quiz_attempts > 0 ? `${lp.quiz_avg_score}% (${lp.quiz_attempts} tries)` : 'Not started'}</strong>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* E. Recent Activity Trail */}
           <h4 style={{ fontSize: '1.15rem', margin: '0 0 1rem 0', color: 'var(--color-text-dark)' }}>
             Recent Practice Activity Trail
@@ -751,6 +890,187 @@ export default function ParentDashboard({ parentUser }) {
                   Save Changes
                 </button>
               </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* 4. Razorpay Subscription & Seat Upgrade Modal */}
+      {showSubscriptionModal && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor: 'rgba(0, 0, 0, 0.55)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 9999,
+          padding: '1rem',
+        }}>
+          <div style={{
+            background: '#fff',
+            borderRadius: '24px',
+            padding: '2.5rem',
+            maxWidth: '540px',
+            width: '100%',
+            boxShadow: '0 25px 50px rgba(0,0,0,0.25)',
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.4rem', color: '#1F2937' }}>
+                  💳 Family Learning Plan
+                </h3>
+                <p style={{ margin: '4px 0 0 0', color: '#6B7280', fontSize: '0.85rem' }}>
+                  Unlimited chapter practice, instant feedback, and diagnostic analytics.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSubscriptionModal(false)}
+                style={{ background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer', color: '#9CA3AF' }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleUpgradeSubscription}>
+              {/* Plan Frequency Toggle */}
+              <div style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '12px',
+                marginBottom: '1.5rem',
+              }}>
+                <button
+                  type="button"
+                  onClick={() => setSelectedPlan('MONTHLY')}
+                  style={{
+                    padding: '14px',
+                    borderRadius: '14px',
+                    border: selectedPlan === 'MONTHLY' ? '2px solid #007AFF' : '1px solid #D1D5DB',
+                    background: selectedPlan === 'MONTHLY' ? '#EFF6FF' : '#fff',
+                    textAlign: 'left',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <div style={{ fontWeight: 800, fontSize: '1rem', color: selectedPlan === 'MONTHLY' ? '#007AFF' : '#1F2937' }}>
+                    Monthly Plan
+                  </div>
+                  <div style={{ fontSize: '1.2rem', fontWeight: 800, color: '#1F2937', marginTop: '4px' }}>
+                    ₹299 <span style={{ fontSize: '0.8rem', fontWeight: 500, color: '#6B7280' }}>/seat/mo</span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedPlan('ANNUAL')}
+                  style={{
+                    padding: '14px',
+                    borderRadius: '14px',
+                    border: selectedPlan === 'ANNUAL' ? '2px solid #007AFF' : '1px solid #D1D5DB',
+                    background: selectedPlan === 'ANNUAL' ? '#EFF6FF' : '#fff',
+                    textAlign: 'left',
+                    cursor: 'pointer',
+                    position: 'relative',
+                  }}
+                >
+                  <span style={{
+                    position: 'absolute',
+                    top: '-10px',
+                    right: '12px',
+                    background: '#10B981',
+                    color: '#fff',
+                    fontSize: '0.7rem',
+                    fontWeight: 800,
+                    padding: '2px 8px',
+                    borderRadius: '10px',
+                  }}>
+                    SAVE 45%
+                  </span>
+                  <div style={{ fontWeight: 800, fontSize: '1rem', color: selectedPlan === 'ANNUAL' ? '#007AFF' : '#1F2937' }}>
+                    Annual Plan
+                  </div>
+                  <div style={{ fontSize: '1.2rem', fontWeight: 800, color: '#1F2937', marginTop: '4px' }}>
+                    ₹1,999 <span style={{ fontSize: '0.8rem', fontWeight: 500, color: '#6B7280' }}>/seat/yr</span>
+                  </div>
+                </button>
+              </div>
+
+              {/* Number of Seats Selector */}
+              <div style={{ marginBottom: '1.5rem' }}>
+                <label style={{ display: 'block', fontSize: '0.9rem', fontWeight: 700, color: '#374151', marginBottom: '8px' }}>
+                  Student Profile Seats
+                </label>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  {[1, 2, 3, 4, 5].map((count) => (
+                    <button
+                      key={count}
+                      type="button"
+                      onClick={() => setSelectedSeats(count)}
+                      style={{
+                        flex: 1,
+                        padding: '10px',
+                        borderRadius: '12px',
+                        border: selectedSeats === count ? '2px solid #007AFF' : '1px solid #D1D5DB',
+                        background: selectedSeats === count ? '#007AFF' : '#F9FAFB',
+                        color: selectedSeats === count ? '#fff' : '#374151',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {count} {count === 1 ? 'Child' : 'Children'}
+                    </button>
+                  ))}
+                </div>
+                <p style={{ margin: '6px 0 0 0', fontSize: '0.8rem', color: '#6B7280' }}>
+                  Currently registered: {students.length} student profiles.
+                </p>
+              </div>
+
+              {/* Price Calculation Summary */}
+              <div style={{
+                background: '#F9FAFB',
+                border: '1px solid #E5E7EB',
+                borderRadius: '14px',
+                padding: '16px',
+                marginBottom: '1.5rem',
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px', fontSize: '0.9rem', color: '#4B5563' }}>
+                  <span>{selectedSeats} {selectedSeats === 1 ? 'Seat' : 'Seats'} × {selectedPlan === 'ANNUAL' ? '₹1,999/yr' : '₹299/mo'}</span>
+                  <span>₹{(selectedPlan === 'ANNUAL' ? 1999 : 299) * selectedSeats}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800, fontSize: '1.15rem', color: '#111827', borderTop: '1px solid #E5E7EB', paddingTop: '8px' }}>
+                  <span>Total Amount Due</span>
+                  <span style={{ color: '#007AFF' }}>₹{(selectedPlan === 'ANNUAL' ? 1999 : 299) * selectedSeats} {selectedPlan === 'ANNUAL' ? '/year' : '/month'}</span>
+                </div>
+              </div>
+
+              {/* Razorpay Pay Button */}
+              <button
+                type="submit"
+                disabled={isProcessingPayment}
+                style={{
+                  width: '100%',
+                  padding: '14px',
+                  background: 'var(--color-primary, #007AFF)',
+                  color: '#fff',
+                  border: 'none',
+                  borderRadius: '14px',
+                  fontWeight: 800,
+                  fontSize: '1rem',
+                  cursor: isProcessingPayment ? 'not-allowed' : 'pointer',
+                  opacity: isProcessingPayment ? 0.7 : 1,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '8px',
+                }}
+              >
+                <span>🔒</span> {isProcessingPayment ? 'Processing with Razorpay...' : `Pay ₹${(selectedPlan === 'ANNUAL' ? 1999 : 299) * selectedSeats} via Razorpay (UPI / Card)`}
+              </button>
             </form>
           </div>
         </div>

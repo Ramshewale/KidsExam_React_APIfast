@@ -14,6 +14,8 @@ export default function Login({ onAuthSuccess, onLoginSuccess }) {
   // Parent / Admin credentials
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [phoneNumber, setPhoneNumber] = useState('');
+  const [city, setCity] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
@@ -67,8 +69,8 @@ export default function Login({ onAuthSuccess, onLoginSuccess }) {
           notifyAuthSuccess(authPayload);
         }
       } else if (isRegistering) {
-        if (!fullName.trim() || !email.trim() || !password) {
-          setErrorMsg('Please fill in all required fields.');
+        if (!fullName.trim() || !email.trim() || !password || !phoneNumber.trim() || !city.trim()) {
+          setErrorMsg('Please fill in all required fields (including Phone Number and City).');
           return;
         }
         if (password.length < 6) {
@@ -81,17 +83,21 @@ export default function Login({ onAuthSuccess, onLoginSuccess }) {
         }
 
         setIsLoading(true);
-        // Corrected registration endpoint to match backend route (/auth/register/parent)
+        // Commercial Parent registration with 30-Day Free Trial
         await axiosClient.post('/auth/register/parent', {
           full_name: fullName.trim(),
           email: email.trim().toLowerCase(),
           password: password,
+          phone_number: phoneNumber.trim(),
+          city: city.trim(),
         });
 
-        setSuccessMsg('Account created successfully! You can now sign in.');
+        setSuccessMsg('🎉 Account created with 30-Day Free Trial! You can now sign in.');
         setIsRegistering(false);
         setPassword('');
         setConfirmPassword('');
+        setPhoneNumber('');
+        setCity('');
       } else {
         if (!email.trim() || !password) {
           setErrorMsg('Please enter your email and password.');
@@ -388,6 +394,30 @@ export default function Login({ onAuthSuccess, onLoginSuccess }) {
             </>
           ) : isRegistering ? (
             <>
+              {/* 30-Day Free Trial Promotional Banner */}
+              <div
+                style={{
+                  background: '#ECFDF5',
+                  border: '1px solid #A7F3D0',
+                  borderRadius: '14px',
+                  padding: '12px 16px',
+                  marginBottom: '1.25rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '12px',
+                }}
+              >
+                <span style={{ fontSize: '1.5rem' }}>🎉</span>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '0.9rem', color: '#065F46' }}>
+                    Includes 30-Day Free Trial
+                  </div>
+                  <div style={{ fontSize: '0.8rem', color: '#047857' }}>
+                    Full access for your children. Cancel or subscribe anytime.
+                  </div>
+                </div>
+              </div>
+
               {/* Parent Registration: Full Name */}
               <div style={{ marginBottom: '1.25rem' }}>
                 <label
@@ -440,6 +470,74 @@ export default function Login({ onAuthSuccess, onLoginSuccess }) {
                   placeholder="parent@example.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '14px 16px',
+                    borderRadius: '14px',
+                    border: '1.5px solid #E2DDD2',
+                    outline: 'none',
+                    fontSize: '1rem',
+                    color: '#2C3539',
+                    boxSizing: 'border-box',
+                    backgroundColor: '#FFFFFF',
+                  }}
+                  onFocus={(e) => (e.target.style.borderColor = '#0084FF')}
+                  onBlur={(e) => (e.target.style.borderColor = '#E2DDD2')}
+                />
+              </div>
+
+              {/* Parent Registration: Phone Number */}
+              <div style={{ marginBottom: '1.25rem' }}>
+                <label
+                  style={{
+                    display: 'block',
+                    fontSize: '0.95rem',
+                    fontWeight: 600,
+                    color: '#2C3539',
+                    marginBottom: '8px',
+                  }}
+                >
+                  Phone Number
+                </label>
+                <input
+                  type="tel"
+                  placeholder="e.g. +91 98765 43210"
+                  value={phoneNumber}
+                  onChange={(e) => setPhoneNumber(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '14px 16px',
+                    borderRadius: '14px',
+                    border: '1.5px solid #E2DDD2',
+                    outline: 'none',
+                    fontSize: '1rem',
+                    color: '#2C3539',
+                    boxSizing: 'border-box',
+                    backgroundColor: '#FFFFFF',
+                  }}
+                  onFocus={(e) => (e.target.style.borderColor = '#0084FF')}
+                  onBlur={(e) => (e.target.style.borderColor = '#E2DDD2')}
+                />
+              </div>
+
+              {/* Parent Registration: City */}
+              <div style={{ marginBottom: '1.25rem' }}>
+                <label
+                  style={{
+                    display: 'block',
+                    fontSize: '0.95rem',
+                    fontWeight: 600,
+                    color: '#2C3539',
+                    marginBottom: '8px',
+                  }}
+                >
+                  City
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. Mumbai, Bengaluru, Delhi"
+                  value={city}
+                  onChange={(e) => setCity(e.target.value)}
                   style={{
                     width: '100%',
                     padding: '14px 16px',

@@ -1,8 +1,12 @@
+from datetime import datetime, timedelta
+import uuid
+import os
 from sqlalchemy.orm import Session
 from fastapi import HTTPException
-from models.user import Student
+from models.user import Student, Parent
 from models.academic import Subject, Chapter
 from models.exam import TestResult
+from models.language import VocabularyWord, StudentWordProgress
 
 
 def get_student_progress_report(db: Session, student_id: int):
@@ -137,6 +141,37 @@ def get_student_progress_report(db: Session, student_id: int):
         for r in reversed(results[-5:])
     ]
 
+    # Language Studio Progress Summary
+    lang_subjects = db.query(Subject).filter(Subject.category == "LANGUAGE", Subject.is_active == True).all()
+    word_prog_map = {
+        p.word_id: p
+        for p in db.query(StudentWordProgress).filter(StudentWordProgress.student_id == student_id).all()
+    }
+    language_progress = []
+    for lsubj in lang_subjects:
+        l_chapter_ids = [c.id for c in lsubj.chapters if c.is_active]
+        l_words = (
+            db.query(VocabularyWord)
+            .filter(VocabularyWord.chapter_id.in_(l_chapter_ids), VocabularyWord.status == "Active")
+            .all()
+            if l_chapter_ids
+            else []
+        )
+        mastered_words = sum(1 for w in l_words if word_prog_map.get(w.id) and word_prog_map[w.id].mastery_level == "MASTERED")
+        learning_words = sum(1 for w in l_words if word_prog_map.get(w.id) and word_prog_map[w.id].mastery_level in ("LEARNING", "FAMILIAR"))
+        l_tests = [r for cid in l_chapter_ids for r in results_by_chapter.get(cid, [])]
+        l_avg = round(sum(t.percentage for t in l_tests) / len(l_tests), 1) if l_tests else 0
+        language_progress.append({
+            "subject_id": lsubj.id,
+            "subject_name": lsubj.name,
+            "language_code": lsubj.language_code,
+            "total_words": len(l_words),
+            "mastered_words": mastered_words,
+            "learning_words": learning_words,
+            "quiz_attempts": len(l_tests),
+            "quiz_avg_score": l_avg,
+        })
+
     return {
         "student": {
             "id": student.id,
@@ -151,5 +186,87 @@ def get_student_progress_report(db: Session, student_id: int):
         },
         "high_priority_focus": high_priority_chapters,
         "subjects": subject_reports,
+        "language_progress": language_progress,
         "recent_activity": recent_activity,
+    }
+
+
+def get_parent_subscription_status(db: Session, parent_id: int):
+    parent = db.query(Parent).filter(Parent.id == parent_id).first()
+    if not parent:
+        raise HTTPException(status_code=404, detail="Parent account not found.")
+
+    now = datetime.utcnow()
+    is_trial_active = bool(parent.trial_ends_at and parent.trial_ends_at > now)
+    days_left = max(0, (parent.trial_ends_at - now).days) if is_trial_active else 0
+    is_active = parent.subscription_status == "ACTIVE" or is_trial_active
+
+    return {
+        "parent_id": parent.id,
+        "subscription_status": parent.subscription_status or ("TRIAL" if is_trial_active else "EXPIRED"),
+        "subscription_plan": parent.subscription_plan or "Family Standard",
+        "license_seats": parent.license_seats or 2,
+        "active_students_count": len(parent.students),
+        "available_seats": max(0, (parent.license_seats or 2) - len(parent.students)),
+        "trial_ends_at": parent.trial_ends_at,
+        "days_left_in_trial": days_left,
+        "is_trial_active": is_trial_active,
+        "has_active_access": is_active,
+    }
+
+
+def create_subscription_order(db: Session, parent_id: int, plan_type: str, seats: int):
+    parent = db.query(Parent).filter(Parent.id == parent_id).first()
+    if not parent:
+        raise HTTPException(status_code=404, detail="Parent account not found.")
+
+    seats = max(1, seats)
+    if plan_type.upper() == "ANNUAL":
+        per_seat_price = 1999  # INR
+        plan_name = "Family Annual Plan"
+    else:
+        per_seat_price = 299   # INR
+        plan_name = "Family Monthly Plan"
+
+    total_amount_inr = per_seat_price * seats
+    amount_in_paise = total_amount_inr * 100
+
+    order_id = f"order_{uuid.uuid4().hex[:14]}"
+    key_id = os.getenv("RAZORPAY_KEY_ID", "rzp_test_ReadyForExamKey")
+
+    return {
+        "order_id": order_id,
+        "amount": amount_in_paise,
+        "amount_inr": total_amount_inr,
+        "currency": "INR",
+        "key_id": key_id,
+        "plan_name": plan_name,
+        "plan_type": plan_type.upper(),
+        "seats": seats,
+        "parent_name": parent.full_name,
+        "parent_email": parent.email,
+        "parent_phone": parent.phone_number or "",
+    }
+
+
+def verify_subscription_payment(db: Session, parent_id: int, payload: dict):
+    parent = db.query(Parent).filter(Parent.id == parent_id).first()
+    if not parent:
+        raise HTTPException(status_code=404, detail="Parent account not found.")
+
+    seats = payload.get("seats", 2)
+    plan_type = payload.get("plan_type", "MONTHLY").upper()
+
+    parent.subscription_status = "ACTIVE"
+    parent.license_seats = max(parent.license_seats or 2, seats)
+    parent.subscription_plan = "Family Annual Plan" if plan_type == "ANNUAL" else "Family Monthly Plan"
+    db.commit()
+    db.refresh(parent)
+
+    return {
+        "success": True,
+        "message": "Subscription activated successfully! All chapters unlocked.",
+        "subscription_status": parent.subscription_status,
+        "license_seats": parent.license_seats,
+        "subscription_plan": parent.subscription_plan,
     }

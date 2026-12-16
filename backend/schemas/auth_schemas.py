@@ -1,4 +1,5 @@
 import re
+from datetime import datetime
 from typing import List, Optional
 from pydantic import BaseModel, Field, field_validator
 
@@ -8,6 +9,8 @@ class ParentRegisterRequest(BaseModel):
     full_name: str
     email: str
     password: str
+    phone_number: Optional[str] = None
+    city: Optional[str] = None
 
 
 # Login for Parent and Admin
@@ -89,6 +92,9 @@ class AuthResponse(BaseModel):
     user_id: int
     name: str
     students: Optional[List[StudentResponse]] = None
+    trial_ends_at: Optional[datetime] = None
+    subscription_status: Optional[str] = None
+    license_seats: Optional[int] = None
 
 
 class ParentLicenseUpdate(BaseModel):

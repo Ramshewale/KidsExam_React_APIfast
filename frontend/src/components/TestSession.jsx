@@ -1,50 +1,119 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import axiosClient from '../api/axiosClient';
+import { speakText } from '../utils/speech';
+
+function evaluateLocalAnswer(q, selectedOptionIndex, customAnswerText) {
+  const qType = (q?.question_type || 'MCQ').toUpperCase();
+  const meta = q?.metadata_json || {};
+  if (qType === 'TYPED_WORD') {
+    if (!customAnswerText) return false;
+    const norm = customAnswerText.trim().toLowerCase().replace(/\s+/g, ' ');
+    const accepted = meta.accepted_answers || (q.correct_answer ? [q.correct_answer] : []);
+    return accepted.some((a) => String(a).trim().toLowerCase().replace(/\s+/g, ' ') === norm);
+  }
+  if (qType === 'SENTENCE_ORDER' || qType === 'MATCH_PAIRS') {
+    if (!customAnswerText || !q.correct_answer) return false;
+    return customAnswerText.trim().replace(/\s+/g, ' ') === q.correct_answer.trim().replace(/\s+/g, ' ');
+  }
+  let targetIdx = q.correct_option_index;
+  if (targetIdx === undefined || targetIdx === null) {
+    targetIdx = (q.options || []).findIndex((opt) => opt.trim() === (q.correct_answer || '').trim());
+  }
+  return selectedOptionIndex !== null && selectedOptionIndex === targetIdx;
+}
 
 export default function TestSession({ student, chapter, onCompleteTest }) {
   const [questions, setQuestions] = useState([]);
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [selectedOption, setSelectedOption] = useState(null);
+  const [selectedOptionIndex, setSelectedOptionIndex] = useState(null);
+  const [typedAnswer, setTypedAnswer] = useState('');
+  const [orderedTileIndices, setOrderedTileIndices] = useState([]);
+  const [selectedLeftPair, setSelectedLeftPair] = useState(null);
+  const [matchedPairs, setMatchedPairs] = useState({});
   const [hasAnswered, setHasAnswered] = useState(false);
   const [isSkipped, setIsSkipped] = useState(false);
   const [answers, setAnswers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [sessionStartTime] = useState(Date.now());
-  const [questionStartTime, setQuestionStartTime] = useState(Date.now());
+  const sessionStartRef = useRef(0);
+  const questionStartRef = useRef(0);
+
+  useEffect(() => {
+    questionStartRef.current = Date.now();
+  }, [currentIndex]);
 
   useEffect(() => {
     if (!chapter?.id) return;
-
-    setLoading(true);
-    axiosClient
-      .get(`/exams/chapters/${chapter.id}/questions`)
-      .then((res) => {
-        setQuestions(res.data || []);
-      })
-      .catch((err) => {
+    let active = true;
+    const loadQuestions = async () => {
+      const sidParam = student?.id ? `?student_id=${student.id}` : '';
+      try {
+        const res = await axiosClient.get(`/exams/chapters/${chapter.id}/questions${sidParam}`);
+        if (active) {
+          setQuestions(res.data || []);
+          sessionStartRef.current = Date.now();
+          questionStartRef.current = Date.now();
+        }
+      } catch (err) {
         console.error('Failed to load questions:', err);
-        setErrorMsg('Failed to load questions for this deck.');
-      })
-      .finally(() => {
-        setLoading(false);
-      });
-  }, [chapter?.id]);
+        if (active) {
+          setErrorMsg(err.response?.data?.detail || 'Failed to load questions for this deck.');
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    loadQuestions();
+    return () => {
+      active = false;
+    };
+  }, [chapter?.id, student?.id]);
 
   const currentQuestion = questions[currentIndex];
 
+  const qType = (currentQuestion?.question_type || 'MCQ').toUpperCase();
+  const qMeta = currentQuestion?.metadata_json || {};
+  const availableTiles = qMeta.word_tiles || currentQuestion?.options || [];
+  const matchPairsList = Array.isArray(qMeta.pairs) ? qMeta.pairs : [];
+  const rightChoices = Array.isArray(qMeta.right_choices)
+    ? qMeta.right_choices
+    : matchPairsList.map((p) => p.right);
+  const pairsJoined = matchPairsList
+    .map((p) => `${p.left}=${matchedPairs[p.left] || ''}`)
+    .join('; ');
+
+  const sentenceJoined = orderedTileIndices.map((idx) => availableTiles[idx]).join(' ');
+  const customAnswerText =
+    qType === 'SENTENCE_ORDER'
+      ? sentenceJoined
+      : qType === 'TYPED_WORD'
+      ? typedAnswer
+      : qType === 'MATCH_PAIRS'
+      ? pairsJoined
+      : '';
+  const canCheck =
+    qType === 'SENTENCE_ORDER'
+      ? orderedTileIndices.length > 0
+      : qType === 'TYPED_WORD'
+      ? typedAnswer.trim().length > 0
+      : qType === 'MATCH_PAIRS'
+      ? matchPairsList.length > 0 && Object.keys(matchedPairs).length === matchPairsList.length
+      : selectedOptionIndex !== null;
+
   // 1. Student checks answer
   const handleCheckAnswer = () => {
-    if (!selectedOption) return;
+    if (!canCheck) return;
     setHasAnswered(true);
     setIsSkipped(false);
-    const timeSpent = Math.max(1, Math.round((Date.now() - questionStartTime) / 1000));
+    const timeSpent = Math.max(1, Math.round((Date.now() - (questionStartRef.current || Date.now())) / 1000));
+    const isInteractive = qType === 'SENTENCE_ORDER' || qType === 'TYPED_WORD' || qType === 'MATCH_PAIRS';
     setAnswers((prev) => [
       ...prev,
       {
         question_id: currentQuestion.id,
-        selected_answer: selectedOption,
+        selected_option_index: isInteractive ? null : selectedOptionIndex,
+        selected_answer: isInteractive ? customAnswerText : currentQuestion.options[selectedOptionIndex],
         time_spent_seconds: timeSpent,
       },
     ]);
@@ -54,33 +123,48 @@ export default function TestSession({ student, chapter, onCompleteTest }) {
   const handleSkipQuestion = () => {
     setHasAnswered(true);
     setIsSkipped(true);
-    setSelectedOption(null);
-    const timeSpent = Math.max(1, Math.round((Date.now() - questionStartTime) / 1000));
+    setSelectedOptionIndex(null);
+    setTypedAnswer('');
+    setOrderedTileIndices([]);
+    setSelectedLeftPair(null);
+    setMatchedPairs({});
+    const timeSpent = Math.max(1, Math.round((Date.now() - (questionStartRef.current || Date.now())) / 1000));
     setAnswers((prev) => [
       ...prev,
       {
         question_id: currentQuestion.id,
+        selected_option_index: null,
         selected_answer: null,
         time_spent_seconds: timeSpent,
       },
     ]);
   };
 
-  // 3. Move forward or submit with verified answer state
+  // 3. Move forward or submit
   const handleNextQuestion = () => {
     const nextIdx = currentIndex + 1;
 
     if (nextIdx < questions.length) {
-      setSelectedOption(null);
+      setSelectedOptionIndex(null);
+      setTypedAnswer('');
+      setOrderedTileIndices([]);
+      setSelectedLeftPair(null);
+      setMatchedPairs({});
       setHasAnswered(false);
       setIsSkipped(false);
-      setQuestionStartTime(Date.now()); // Reset timer for next card
       setCurrentIndex(nextIdx);
     } else {
-      // Final submission: ensure the last answer is included
+      const isInteractive = qType === 'SENTENCE_ORDER' || qType === 'TYPED_WORD' || qType === 'MATCH_PAIRS';
       const currentAns = {
         question_id: currentQuestion.id,
-        selected_answer: isSkipped ? null : selectedOption,
+        selected_option_index: isSkipped || isInteractive ? null : selectedOptionIndex,
+        selected_answer: isSkipped
+          ? null
+          : isInteractive
+          ? customAnswerText
+          : selectedOptionIndex === null
+          ? null
+          : currentQuestion.options[selectedOptionIndex],
       };
 
       const alreadyRecorded = answers.some((a) => a.question_id === currentQuestion.id);
@@ -92,7 +176,7 @@ export default function TestSession({ student, chapter, onCompleteTest }) {
 
   const submitExam = async (finalAnswers) => {
     setIsSubmitting(true);
-    const totalDuration = Math.max(1, Math.round((Date.now() - sessionStartTime) / 1000));
+    const totalDuration = Math.max(1, Math.round((Date.now() - (sessionStartRef.current || Date.now())) / 1000));
 
     try {
       const res = await axiosClient.post('/exams/submit', {
@@ -112,7 +196,7 @@ export default function TestSession({ student, chapter, onCompleteTest }) {
 
   if (loading) {
     return (
-      <div style={{ maxWidth: '720px', margin: '4rem auto', textAlign: 'center' }}>
+      <div style={{ maxWidth: '850px', margin: '4rem auto', textAlign: 'center' }}>
         <p style={{ color: 'var(--color-text-secondary)', fontSize: '1.1rem' }}>
           Loading flashcard questions...
         </p>
@@ -122,7 +206,7 @@ export default function TestSession({ student, chapter, onCompleteTest }) {
 
   if (errorMsg) {
     return (
-      <div style={{ maxWidth: '720px', margin: '4rem auto', textAlign: 'center' }}>
+      <div style={{ maxWidth: '850px', margin: '4rem auto', textAlign: 'center' }}>
         <p style={{ color: '#ef4444', fontWeight: 600 }}>{errorMsg}</p>
         <button
           onClick={() => setErrorMsg('')}
@@ -165,12 +249,25 @@ export default function TestSession({ student, chapter, onCompleteTest }) {
   }
 
   const progressPercent = Math.round(((currentIndex + 1) / questions.length) * 100);
-  const correctTarget = (currentQuestion.correct_answer || '').trim();
-  const chosenAnswer = (selectedOption || '').trim();
-  const isCorrect = chosenAnswer !== '' && chosenAnswer === correctTarget;
+
+  // Target determination (Primary: index; Fallback: text search)
+  let targetIndex = currentQuestion.correct_option_index;
+  if (targetIndex === undefined || targetIndex === null) {
+    targetIndex = currentQuestion.options.findIndex(
+      (opt) => opt.trim() === (currentQuestion.correct_answer || '').trim()
+    );
+  }
+
+  const isInteractive = qType === 'SENTENCE_ORDER' || qType === 'TYPED_WORD' || qType === 'MATCH_PAIRS';
+  const isCorrect = !isSkipped && evaluateLocalAnswer(currentQuestion, selectedOptionIndex, customAnswerText);
+  const showExplanation = hasAnswered && !isCorrect;
+  const correctAnswerText =
+    !isInteractive && targetIndex >= 0
+      ? currentQuestion.options[targetIndex]
+      : currentQuestion.correct_answer || '';
 
   return (
-    <div style={{ maxWidth: '760px', margin: '2rem auto', padding: '0 1.5rem 3rem' }}>
+    <div style={{ maxWidth: '1000px', margin: '2rem auto', padding: '0 1.5rem 3rem' }}>
       {/* Progress Bar & Header */}
       <div style={{ marginBottom: '1.75rem' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
@@ -200,7 +297,7 @@ export default function TestSession({ student, chapter, onCompleteTest }) {
         </div>
       </div>
 
-      {/* Main Flashcard */}
+      {/* Main Flashcard Container */}
       <div
         style={{
           background: 'var(--bg-card)',
@@ -229,7 +326,7 @@ export default function TestSession({ student, chapter, onCompleteTest }) {
 
         <h3
           style={{
-            margin: '0 0 1.75rem 0',
+            margin: '0 0 0.75rem 0',
             fontSize: '1.35rem',
             fontWeight: 700,
             lineHeight: 1.4,
@@ -239,133 +336,379 @@ export default function TestSession({ student, chapter, onCompleteTest }) {
           {currentQuestion.text}
         </h3>
 
-        {/* Options */}
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '12px',
-            width: '100%',
-            marginBottom: '1.5rem',
-          }}
-        >
-          {currentQuestion.options.map((option, idx) => {
-            const isSelected = selectedOption === option;
-            const isAnswerTarget = option.trim() === correctTarget;
-
-            let optionBg = isSelected ? 'var(--bg-muted)' : 'var(--bg-card)';
-            let optionBorder = isSelected ? '2px solid var(--color-primary)' : '1.5px solid var(--border-color)';
-            let optionTextColor = isSelected ? 'var(--color-primary)' : 'var(--color-text-dark)';
-            let badgeBg = isSelected ? 'var(--color-primary)' : 'var(--bg-muted)';
-            let badgeColor = isSelected ? '#fff' : 'var(--color-text-secondary)';
-
-            if (hasAnswered) {
-              if (isAnswerTarget) {
-                optionBg = '#dcfce7';
-                optionBorder = '2px solid #16a34a';
-                optionTextColor = '#15803d';
-                badgeBg = '#16a34a';
-                badgeColor = '#fff';
-              } else if (isSelected && !isAnswerTarget) {
-                optionBg = '#fee2e2';
-                optionBorder = '2px solid #dc2626';
-                optionTextColor = '#b91c1c';
-                badgeBg = '#dc2626';
-                badgeColor = '#fff';
-              } else {
-                optionBg = 'var(--bg-card)';
-                optionBorder = '1.5px solid var(--border-color)';
-                optionTextColor = 'var(--color-text-muted)';
-              }
-            }
-
-            return (
+        {(qMeta.transliteration || qMeta.audio_text) && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '1.5rem' }}>
+            {qMeta.transliteration && (
+              <span style={{ fontSize: '0.95rem', color: 'var(--color-primary)', fontWeight: 600 }}>
+                ({qMeta.transliteration})
+              </span>
+            )}
+            {qMeta.audio_text && (
               <button
-                key={idx}
                 type="button"
-                disabled={hasAnswered}
-                onClick={() => setSelectedOption(option)}
+                onClick={() => speakText(qMeta.audio_text, qMeta.audio_lang || 'en-US')}
                 style={{
-                  width: '100%',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '14px',
-                  padding: '14px 18px',
-                  textAlign: 'left',
-                  fontSize: '1rem',
-                  fontWeight: 600,
-                  color: optionTextColor,
-                  background: optionBg,
-                  border: optionBorder,
-                  borderRadius: 'var(--input-radius)',
-                  cursor: hasAnswered ? 'default' : 'pointer',
-                  transition: 'all 0.15s ease',
+                  padding: '6px 14px',
+                  borderRadius: '999px',
+                  border: '1.5px solid #BFDBFE',
+                  background: '#EFF6FF',
+                  color: '#1D4ED8',
+                  fontWeight: 700,
+                  fontSize: '0.85rem',
+                  cursor: 'pointer',
                 }}
               >
-                <span
+                🔊 Listen
+              </button>
+            )}
+          </div>
+        )}
+        {!qMeta.transliteration && !qMeta.audio_text && <div style={{ marginBottom: '1rem' }} />}
+
+        {/* Two-Column Responsive Layout: Exercise Input on Left, Explanation Card on Right */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: showExplanation ? 'repeat(auto-fit, minmax(320px, 1fr))' : '1fr',
+            gap: '24px',
+            alignItems: 'start',
+            marginBottom: '1.75rem',
+          }}
+        >
+          {/* Exercise Input Column */}
+          {qType === 'SENTENCE_ORDER' ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', width: '100%' }}>
+              {/* Answer Tray */}
+              <div
+                style={{
+                  minHeight: '64px',
+                  padding: '14px',
+                  borderRadius: '14px',
+                  border: hasAnswered
+                    ? isCorrect
+                      ? '2px solid #16a34a'
+                      : '2px solid #dc2626'
+                    : '2px dashed #CBD5E1',
+                  background: hasAnswered ? (isCorrect ? '#dcfce7' : '#fee2e2') : '#F8FAFC',
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: '8px',
+                  alignItems: 'center',
+                }}
+              >
+                {orderedTileIndices.length === 0 ? (
+                  <span style={{ color: '#94A3B8', fontSize: '0.92rem' }}>
+                    Tap words below in order to build the sentence...
+                  </span>
+                ) : (
+                  orderedTileIndices.map((tileIdx, pos) => (
+                    <button
+                      key={`${tileIdx}-${pos}`}
+                      type="button"
+                      disabled={hasAnswered}
+                      onClick={() =>
+                        setOrderedTileIndices((prev) => prev.filter((_, p) => p !== pos))
+                      }
+                      style={{
+                        padding: '8px 14px',
+                        borderRadius: '10px',
+                        border: '1.5px solid var(--color-primary)',
+                        background: '#fff',
+                        color: 'var(--color-text-dark)',
+                        fontWeight: 700,
+                        fontSize: '0.95rem',
+                        cursor: hasAnswered ? 'default' : 'pointer',
+                      }}
+                    >
+                      {availableTiles[tileIdx]}
+                    </button>
+                  ))
+                )}
+              </div>
+
+              {/* Word Bank */}
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                {availableTiles.map((tile, tileIdx) => {
+                  const used = orderedTileIndices.includes(tileIdx);
+                  return (
+                    <button
+                      key={tileIdx}
+                      type="button"
+                      disabled={hasAnswered || used}
+                      onClick={() => setOrderedTileIndices((prev) => [...prev, tileIdx])}
+                      style={{
+                        padding: '9px 15px',
+                        borderRadius: '10px',
+                        border: '1.5px solid var(--border-color)',
+                        background: used ? '#E2E8F0' : 'var(--bg-card)',
+                        color: used ? '#94A3B8' : 'var(--color-text-dark)',
+                        fontWeight: 600,
+                        fontSize: '0.95rem',
+                        cursor: hasAnswered || used ? 'default' : 'pointer',
+                      }}
+                    >
+                      {tile}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : qType === 'TYPED_WORD' ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', width: '100%' }}>
+              <input
+                type="text"
+                disabled={hasAnswered}
+                value={typedAnswer}
+                onChange={(e) => setTypedAnswer(e.target.value)}
+                placeholder="Type your answer here..."
+                style={{
+                  width: '100%',
+                  padding: '14px 16px',
+                  fontSize: '1.1rem',
+                  fontWeight: 600,
+                  borderRadius: 'var(--input-radius)',
+                  border: hasAnswered
+                    ? isCorrect
+                      ? '2px solid #16a34a'
+                      : '2px solid #dc2626'
+                    : '1.5px solid var(--border-color)',
+                  background: hasAnswered ? (isCorrect ? '#dcfce7' : '#fee2e2') : '#fff',
+                  boxSizing: 'border-box',
+                }}
+              />
+              {Array.isArray(qMeta.char_chips) && qMeta.char_chips.length > 0 && !hasAnswered && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                  {qMeta.char_chips.map((ch, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() => setTypedAnswer((prev) => prev + ch)}
+                      style={{
+                        padding: '6px 12px',
+                        borderRadius: '8px',
+                        border: '1px solid #CBD5E1',
+                        background: '#F8FAFC',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {ch}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : qType === 'MATCH_PAIRS' ? (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', width: '100%' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#64748b' }}>WORD</span>
+                {matchPairsList.map((p, i) => {
+                  const isSel = selectedLeftPair === p.left;
+                  const paired = matchedPairs[p.left];
+                  return (
+                    <button
+                      key={i}
+                      type="button"
+                      disabled={hasAnswered}
+                      onClick={() => setSelectedLeftPair(p.left)}
+                      style={{
+                        padding: '10px 12px',
+                        borderRadius: '10px',
+                        textAlign: 'left',
+                        border: isSel ? '2px solid var(--color-primary)' : '1.5px solid var(--border-color)',
+                        background: isSel ? '#EFF6FF' : paired ? '#F0FDF4' : '#fff',
+                        fontWeight: 700,
+                        cursor: hasAnswered ? 'default' : 'pointer',
+                      }}
+                    >
+                      <div>{p.left}</div>
+                      {paired && <div style={{ fontSize: '0.78rem', color: '#15803D', marginTop: '2px' }}>→ {paired}</div>}
+                    </button>
+                  );
+                })}
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#64748b' }}>MEANING</span>
+                {rightChoices.map((rText, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    disabled={hasAnswered || !selectedLeftPair}
+                    onClick={() => {
+                      if (!selectedLeftPair) return;
+                      setMatchedPairs((prev) => ({ ...prev, [selectedLeftPair]: rText }));
+                      setSelectedLeftPair(null);
+                    }}
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: '10px',
+                      textAlign: 'left',
+                      border: '1.5px solid var(--border-color)',
+                      background: selectedLeftPair ? '#FFFBEB' : '#fff',
+                      fontWeight: 600,
+                      cursor: hasAnswered || !selectedLeftPair ? 'default' : 'pointer',
+                    }}
+                  >
+                    {rText}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', width: '100%' }}>
+              {currentQuestion.options.map((option, idx) => {
+              const isSelected = selectedOptionIndex === idx;
+              const isAnswerTarget = idx === targetIndex;
+
+              let optionBg = isSelected ? 'var(--bg-muted)' : 'var(--bg-card)';
+              let optionBorder = isSelected ? '2px solid var(--color-primary)' : '1.5px solid var(--border-color)';
+              let optionTextColor = isSelected ? 'var(--color-primary)' : 'var(--color-text-dark)';
+              let badgeBg = isSelected ? 'var(--color-primary)' : 'var(--bg-muted)';
+              let badgeColor = isSelected ? '#fff' : 'var(--color-text-secondary)';
+
+              if (hasAnswered) {
+                if (isAnswerTarget) {
+                  optionBg = '#dcfce7';
+                  optionBorder = '2px solid #16a34a';
+                  optionTextColor = '#15803d';
+                  badgeBg = '#16a34a';
+                  badgeColor = '#fff';
+                } else if (isSelected && !isAnswerTarget) {
+                  optionBg = '#fee2e2';
+                  optionBorder = '2px solid #dc2626';
+                  optionTextColor = '#b91c1c';
+                  badgeBg = '#dc2626';
+                  badgeColor = '#fff';
+                } else {
+                  optionBg = 'var(--bg-card)';
+                  optionBorder = '1.5px solid var(--border-color)';
+                  optionTextColor = 'var(--color-text-muted)';
+                }
+              }
+
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  disabled={hasAnswered}
+                  onClick={() => setSelectedOptionIndex(idx)}
                   style={{
-                    display: 'inline-flex',
+                    width: '100%',
+                    display: 'flex',
                     alignItems: 'center',
-                    justifyContent: 'center',
-                    width: '30px',
-                    height: '30px',
-                    borderRadius: '50%',
-                    fontSize: '0.85rem',
-                    fontWeight: 700,
-                    background: badgeBg,
-                    color: badgeColor,
-                    flexShrink: 0,
+                    gap: '14px',
+                    padding: '14px 18px',
+                    textAlign: 'left',
+                    fontSize: '1rem',
+                    fontWeight: 600,
+                    color: optionTextColor,
+                    background: optionBg,
+                    border: optionBorder,
+                    borderRadius: 'var(--input-radius)',
+                    cursor: hasAnswered ? 'default' : 'pointer',
+                    transition: 'all 0.15s ease',
                   }}
                 >
-                  {String.fromCharCode(65 + idx)}
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      width: '30px',
+                      height: '30px',
+                      borderRadius: '50%',
+                      fontSize: '0.85rem',
+                      fontWeight: 700,
+                      background: badgeBg,
+                      color: badgeColor,
+                      flexShrink: 0,
+                    }}
+                  >
+                    {String.fromCharCode(65 + idx)}
+                  </span>
+
+                  <span style={{ flex: 1, wordBreak: 'break-word' }}>{option}</span>
+
+                  {hasAnswered && isAnswerTarget && (
+                    <span style={{ color: '#16a34a', fontWeight: 800, fontSize: '0.95rem' }}>✓ Correct</span>
+                  )}
+                  {hasAnswered && isSelected && !isAnswerTarget && (
+                    <span style={{ color: '#dc2626', fontWeight: 800, fontSize: '0.95rem' }}>✗ Incorrect</span>
+                  )}
+                </button>
+              );
+            })}
+            </div>
+          )}
+
+          {/* Explanation Card (Right Side) */}
+          {showExplanation && (
+            <div
+              style={{
+                background: '#fffbeb',
+                border: '1.5px solid #fef3c7',
+                borderRadius: 'var(--input-radius)',
+                padding: '1.5rem',
+                boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.05)',
+                animation: 'fadeIn 0.25s ease-in-out',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '0.75rem' }}>
+                <span style={{ fontSize: '1.4rem' }}>💡</span>
+                <h4 style={{ margin: 0, color: '#92400e', fontSize: '1.1rem', fontWeight: 700 }}>
+                  Why this answer?
+                </h4>
+              </div>
+
+              <div style={{ marginBottom: '1rem' }}>
+                <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#b45309', textTransform: 'uppercase' }}>
+                  Correct Answer:
                 </span>
+                <p style={{ margin: '4px 0 0 0', fontWeight: 600, color: '#15803d', fontSize: '1rem' }}>
+                  {!isInteractive && targetIndex >= 0 ? `Option (${String.fromCharCode(65 + targetIndex)}): ` : ''}
+                  {correctAnswerText}
+                </p>
+              </div>
 
-                <span style={{ flex: 1, wordBreak: 'break-word' }}>{option}</span>
-
-                {hasAnswered && isAnswerTarget && (
-                  <span style={{ color: '#16a34a', fontWeight: 800, fontSize: '1rem' }}>✓ Correct</span>
-                )}
-                {hasAnswered && isSelected && !isAnswerTarget && (
-                  <span style={{ color: '#dc2626', fontWeight: 800, fontSize: '1rem' }}>✗ Incorrect</span>
-                )}
-              </button>
-            );
-          })}
+              <div>
+                <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#b45309', textTransform: 'uppercase' }}>
+                  Explanation:
+                </span>
+                <p
+                  style={{
+                    margin: '6px 0 0 0',
+                    color: '#78350f',
+                    lineHeight: 1.5,
+                    fontSize: '0.95rem',
+                    whiteSpace: 'pre-line',
+                  }}
+                >
+                  {currentQuestion.explanation && currentQuestion.explanation.trim() !== ''
+                    ? currentQuestion.explanation
+                    : 'Review the question concept to understand the correct option.'}
+                </p>
+              </div>
+            </div>
+          )}
         </div>
 
-        {/* Immediate Feedback Box */}
-        {hasAnswered && (
+        {/* Immediate Feedback Notification for Correct Answer */}
+        {hasAnswered && isCorrect && (
           <div
             style={{
               padding: '1rem 1.25rem',
               borderRadius: 'var(--input-radius)',
               marginBottom: '1.75rem',
-              background: isSkipped ? '#fffbeb' : isCorrect ? '#f0fdf4' : '#fef2f2',
-              border: `1.5px solid ${isSkipped ? '#fde68a' : isCorrect ? '#bbf7d0' : '#fecaca'}`,
+              background: '#f0fdf4',
+              border: '1.5px solid #bbf7d0',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-              <span style={{ fontSize: '1.2rem' }}>
-                {isSkipped ? '⏭️' : isCorrect ? '🎉' : '💡'}
-              </span>
-              <strong
-                style={{
-                  color: isSkipped ? '#92400e' : isCorrect ? '#166534' : '#991b1b',
-                  fontSize: '1rem',
-                }}
-              >
-                {isSkipped
-                  ? 'Question Skipped'
-                  : isCorrect
-                  ? 'Well done! That is correct.'
-                  : 'Not quite right.'}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span style={{ fontSize: '1.2rem' }}>🎉</span>
+              <strong style={{ color: '#166534', fontSize: '1rem' }}>
+                Well done! That is correct.
               </strong>
             </div>
-            {!isCorrect && (
-              <p style={{ margin: '4px 0 0 0', color: isSkipped ? '#b45309' : '#7f1d1d', fontSize: '0.9rem' }}>
-                The correct answer is: <strong>{currentQuestion.correct_answer}</strong>
-              </p>
-            )}
           </div>
         )}
 
@@ -392,17 +735,17 @@ export default function TestSession({ student, chapter, onCompleteTest }) {
 
               <button
                 type="button"
-                disabled={!selectedOption}
+                disabled={!canCheck}
                 onClick={handleCheckAnswer}
                 style={{
                   padding: '12px 28px',
                   borderRadius: 'var(--button-radius)',
                   border: 'none',
-                  background: selectedOption ? 'var(--color-primary)' : 'var(--bg-muted)',
-                  color: selectedOption ? '#fff' : 'var(--color-text-muted)',
+                  background: canCheck ? 'var(--color-primary)' : 'var(--bg-muted)',
+                  color: canCheck ? '#fff' : 'var(--color-text-muted)',
                   fontWeight: 700,
                   fontSize: '1rem',
-                  cursor: selectedOption ? 'pointer' : 'not-allowed',
+                  cursor: canCheck ? 'pointer' : 'not-allowed',
                 }}
               >
                 Check Answer

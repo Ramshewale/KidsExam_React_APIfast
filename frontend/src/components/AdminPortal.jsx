@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import AdminQuestionBank from './AdminQuestionBank';
 import CurriculumManager from './CurriculumManager';
 import AdminUsersManager from './AdminUsersManager';
+import AdminLanguageManager from './AdminLanguageManager';
 
 export default function AdminPortal() {
-  const [activeTab, setActiveTab] = useState('questions'); // 'questions' | 'curriculum' | 'users' | 'billing'
+  const [activeTab, setActiveTab] = useState('questions'); // 'questions' | 'curriculum' | 'languages' | 'users' | 'billing'
 
   const tabStyle = (tabId) => ({
     padding: '10px 20px',
@@ -38,6 +39,9 @@ export default function AdminPortal() {
         <button style={tabStyle('curriculum')} onClick={() => setActiveTab('curriculum')}>
           🗂 Curriculum Management
         </button>
+        <button style={tabStyle('languages')} onClick={() => setActiveTab('languages')}>
+          🌍 Language Studio
+        </button>
         <button style={tabStyle('users')} onClick={() => setActiveTab('users')}>
           👥 Parents & Students
         </button>
@@ -49,6 +53,7 @@ export default function AdminPortal() {
       {/* Render Active Module */}
       {activeTab === 'questions' && <AdminQuestionBank />}
       {activeTab === 'curriculum' && <CurriculumManager />}
+      {activeTab === 'languages' && <AdminLanguageManager />}
       {activeTab === 'users' && <AdminUsersManager />}
       {activeTab === 'billing' && (
         <div style={{

@@ -101,20 +101,25 @@ async def bulk_upload_questions(
             decoded = contents.decode("utf-8")
             reader = csv.DictReader(io.StringIO(decoded))
             for row in reader:
-                # Expected CSV headers: text, option_a, option_b, option_c, option_d, correct_answer, difficulty, status
+                # Options extraction
                 options = [
                     row.get("option_a", "").strip(),
                     row.get("option_b", "").strip(),
                     row.get("option_c", "").strip(),
                     row.get("option_d", "").strip(),
                 ]
-                # Filter empty options
                 cleaned_options = [opt for opt in options if opt]
+
+                # Parse correct_option_index if provided
+                raw_idx = row.get("correct_option_index", "").strip()
+                correct_option_index = int(raw_idx) if raw_idx.isdigit() else None
 
                 parsed_questions.append({
                     "text": row.get("text", "").strip(),
                     "options": cleaned_options,
+                    "correct_option_index": correct_option_index,
                     "correct_answer": row.get("correct_answer", "").strip(),
+                    "explanation": row.get("explanation", "").strip() or None,
                     "difficulty": row.get("difficulty", "Medium").strip(),
                     "status": row.get("status", "Draft").strip(),
                 })
@@ -124,7 +129,6 @@ async def bulk_upload_questions(
         raise HTTPException(status_code=400, detail="Only .csv and .json files are supported.")
 
     return bulk_create_admin_questions(db, chapter_id, parsed_questions)
-
 
 
 @router.get("/chapters", response_model=List[ChapterRead])

@@ -1,4 +1,5 @@
 import re
+from datetime import datetime, timedelta
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 from models.user import Parent, Student, Admin, RoleEnum
@@ -45,11 +46,16 @@ def register_parent(db: Session, payload: ParentRegisterRequest):
     if db.query(Parent).filter(Parent.email == payload.email.lower()).first():
         raise HTTPException(status_code=400, detail="An account with this email already exists.")
 
+    trial_end = datetime.utcnow() + timedelta(days=30)
     new_parent = Parent(
         full_name=payload.full_name.strip(),
         email=payload.email.lower().strip(),
         hashed_password=hash_password(payload.password),
+        phone_number=payload.phone_number.strip() if payload.phone_number else None,
+        city=payload.city.strip() if payload.city else None,
         subscription_plan="Family Standard",
+        subscription_status="TRIAL",
+        trial_ends_at=trial_end,
         license_seats=2,
     )
     db.add(new_parent)
@@ -67,11 +73,15 @@ def register_parent(db: Session, payload: ParentRegisterRequest):
         "role": RoleEnum.PARENT.value,
         "user_id": new_parent.id,
         "name": new_parent.full_name,
+        "trial_ends_at": new_parent.trial_ends_at,
+        "subscription_status": new_parent.subscription_status,
+        "license_seats": new_parent.license_seats,
         "students": [],
     }
 
 
 def login_email_user(db: Session, payload: EmailLoginRequest):
+    normalized_email = payload.email.strip().lower()
     admin = db.query(Admin).filter(Admin.email == payload.email.lower()).first()
     if admin and verify_password(payload.password, admin.hashed_password):
         token = create_access_token({
@@ -108,6 +118,9 @@ def login_email_user(db: Session, payload: EmailLoginRequest):
             "role": RoleEnum.PARENT.value,
             "user_id": parent.id,
             "name": parent.full_name,
+            "trial_ends_at": parent.trial_ends_at,
+            "subscription_status": parent.subscription_status or "TRIAL",
+            "license_seats": parent.license_seats,
             "students": students_list,
         }
 
@@ -118,6 +131,13 @@ def add_student_to_parent(db: Session, parent_id: int, payload: StudentCreateReq
     parent = db.query(Parent).filter(Parent.id == parent_id).first()
     if not parent:
         raise HTTPException(status_code=404, detail="Parent account not found.")
+
+    # Enforce Netflix-style license seat limits
+    if len(parent.students) >= (parent.license_seats or 2):
+        raise HTTPException(
+            status_code=400,
+            detail=f"License seat capacity reached ({parent.license_seats} seats). Please upgrade your subscription to add more student profiles."
+        )
 
     # Check username uniqueness across all students
     normalized_username = payload.username.strip().lower()

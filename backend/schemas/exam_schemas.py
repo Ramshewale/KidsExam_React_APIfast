@@ -1,9 +1,8 @@
 from __future__ import annotations
 from datetime import datetime
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 import enum
 from pydantic import BaseModel, Field
-
 
 
 # Question status enum matching the database model
@@ -20,46 +19,58 @@ class ChapterRead(BaseModel):
     id: int
     is_active: bool
     name: str
+    unit_type: Optional[str] = "ACADEMIC"
+    lesson_content: Optional[Dict[str, Any]] = None
 
     class Config:
         from_attributes = True
 
 
-# DTO for delivering flashcards to students
+# DTO for delivering questions/flashcards to students
 class QuestionRead(BaseModel):
     id: int
     chapter_id: int
+    question_type: Optional[str] = "MCQ"
     text: str
     options: List[str]
-    correct_answer: str
+    correct_option_index: Optional[int] = None
+    correct_answer: Optional[str] = None
     difficulty: Optional[str] = "Medium"
     explanation: Optional[str] = None
+    metadata_json: Optional[Dict[str, Any]] = None
 
     class Config:
         from_attributes = True
 
 
-# DTO for evaluating a flashcard answer
+# DTO for evaluating a single question/flashcard answer
 class AnswerCheckRequest(BaseModel):
     question_id: int
-    selected_option: str
+    selected_option_index: Optional[int] = None
+    selected_option: Optional[str] = None
 
 
-# DTO returning immediate correctness
+# DTO returning immediate correctness and explanation
 class AnswerCheckResponse(BaseModel):
     is_correct: bool
-    correct_answer: str
+    correct_option_index: Optional[int] = None
+    correct_answer: Optional[str] = None
+    explanation: Optional[str] = None
 
 
 # DTOs for submitting full practice session
 class ExamAnswerSubmission(BaseModel):
     question_id: int
+    selected_option_index: Optional[int] = None
     selected_answer: Optional[str] = None
+
 
 class QuestionSubmissionItem(BaseModel):
     question_id: int
+    selected_option_index: Optional[int] = None
     selected_answer: Optional[str] = None
     time_spent_seconds: Optional[int] = 0
+
 
 class ExamSubmission(BaseModel):
     student_id: int
@@ -96,19 +107,27 @@ class HistoricalResultRead(BaseModel):
 # Request schema for creating a new question
 class AdminQuestionCreate(BaseModel):
     chapter_id: int
+    question_type: str = Field(default="MCQ")
     text: str = Field(..., min_length=5)
-    options: List[str] = Field(..., min_items=2)
-    correct_answer: str
+    options: List[str] = Field(..., min_items=1)
+    correct_option_index: int = Field(default=0, ge=0, le=3, description="Zero-based index of the correct option (0 to 3)")
+    correct_answer: Optional[str] = None
     difficulty: str = Field(default="Medium")
+    explanation: Optional[str] = None
+    metadata_json: Optional[Dict[str, Any]] = None
     status: QuestionStatusEnum = Field(default=QuestionStatusEnum.DRAFT)
 
 
 # Request schema for updating an existing question
 class AdminQuestionUpdate(BaseModel):
+    question_type: Optional[str] = None
     text: Optional[str] = None
     options: Optional[List[str]] = None
+    correct_option_index: Optional[int] = Field(None, ge=0, le=3)
     correct_answer: Optional[str] = None
     difficulty: Optional[str] = None
+    explanation: Optional[str] = None
+    metadata_json: Optional[Dict[str, Any]] = None
     status: Optional[QuestionStatusEnum] = None
 
 
@@ -122,10 +141,14 @@ class AdminQuestionDetail(BaseModel):
     id: int
     chapter_id: int
     chapter_name: Optional[str] = None
+    question_type: Optional[str] = "MCQ"
     text: str
     options: List[str]
-    correct_answer: str
+    correct_option_index: Optional[int] = None
+    correct_answer: Optional[str] = None
     difficulty: str
+    explanation: Optional[str] = None
+    metadata_json: Optional[Dict[str, Any]] = None
     status: QuestionStatusEnum
 
     class Config:
@@ -152,6 +175,9 @@ class AcademicClassRead(BaseModel):
 class SubjectCreate(BaseModel):
     class_id: int
     name: str = Field(..., min_length=2)
+    category: str = Field(default="ACADEMIC")
+    language_code: Optional[str] = None
+    proficiency_level: Optional[str] = None
 
 
 class SubjectRead(BaseModel):
@@ -159,6 +185,9 @@ class SubjectRead(BaseModel):
     class_id: int
     is_active: bool
     name: str
+    category: Optional[str] = "ACADEMIC"
+    language_code: Optional[str] = None
+    proficiency_level: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -167,9 +196,9 @@ class SubjectRead(BaseModel):
 class ChapterCreate(BaseModel):
     subject_id: int
     name: str = Field(..., min_length=2)
+    unit_type: str = Field(default="ACADEMIC")
+    lesson_content: Optional[Dict[str, Any]] = None
 
 
 class EntityRenameRequest(BaseModel):
     name: str = Field(..., min_length=2)
-
-

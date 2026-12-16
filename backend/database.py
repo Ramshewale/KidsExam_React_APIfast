@@ -1,10 +1,12 @@
 import os
+from pathlib import Path
 from dotenv import load_dotenv
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 # Load environment variables from the .env configuration file
-load_dotenv()
+env_path = Path(__file__).resolve().parent / ".env"
+load_dotenv(dotenv_path=env_path)
 
 DATABASE_URL = os.getenv("DATABASE_URL", "")
 
@@ -32,3 +34,24 @@ def get_db():
         yield db
     finally:
         db.close()
+
+
+def ensure_schema_columns():
+    """Safely add new columns to existing tables on PostgreSQL or SQLite."""
+    column_migrations = [
+        ("subjects", "category", "VARCHAR(30) NOT NULL DEFAULT 'ACADEMIC'"),
+        ("subjects", "language_code", "VARCHAR(10)"),
+        ("subjects", "proficiency_level", "VARCHAR(50)"),
+        ("chapters", "unit_type", "VARCHAR(30) NOT NULL DEFAULT 'ACADEMIC'"),
+        ("chapters", "lesson_content", "JSON"),
+        ("questions", "metadata_json", "JSON"),
+    ]
+    dialect = engine.dialect.name
+    with engine.begin() as conn:
+        for table, col, ddl in column_migrations:
+            if dialect == "postgresql":
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {col} {ddl}"))
+            elif dialect == "sqlite":
+                cols = [row[1] for row in conn.execute(text(f"PRAGMA table_info({table})")).fetchall()]
+                if col not in cols:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}"))

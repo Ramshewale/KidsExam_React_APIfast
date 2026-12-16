@@ -1,16 +1,19 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import Login from './components/Login';
 import Dashboard from './components/Dashboard';
 import ParentDashboard from './components/ParentDashboard';
 import TestSession from './components/TestSession';
 import ResultView from './components/ResultView';
 import AdminPortal from './components/AdminPortal';
+import LanguageLearnView from './components/LanguageLearnView';
+import GrammarLessonView from './components/GrammarLessonView';
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState(null);
   const [activeStudent, setActiveStudent] = useState(null);
-  const [view, setView] = useState('login'); // 'login' | 'parent' | 'student_dash' | 'test' | 'result' | 'admin'
+  const [view, setView] = useState('login'); // 'login' | 'parent' | 'student_dash' | 'test' | 'result' | 'admin' | 'lang_learn' | 'due_review' | 'grammar_lesson'
   const [selectedChapter, setSelectedChapter] = useState(null);
+  const [reviewLangCode, setReviewLangCode] = useState(null);
   const [testResult, setTestResult] = useState(null);
 
   const handleAuthSuccess = (authData) => {
@@ -54,6 +57,21 @@ export default function App() {
   const handleStartPractice = (chapter) => {
     setSelectedChapter(chapter);
     setView('test');
+  };
+
+  const handleLearnWords = (chapter) => {
+    setSelectedChapter(chapter);
+    setView('lang_learn');
+  };
+
+  const handleOpenDueReview = (langCode) => {
+    setReviewLangCode(langCode);
+    setView('due_review');
+  };
+
+  const handleOpenGrammarLesson = (chapter) => {
+    setSelectedChapter(chapter);
+    setView('grammar_lesson');
   };
 
   const handleCompleteTest = (resultData) => {
@@ -132,7 +150,37 @@ export default function App() {
         <Dashboard
           student={activeStudent}
           onStartPractice={handleStartPractice}
+          onLearnWords={handleLearnWords}
+          onOpenDueReview={handleOpenDueReview}
+          onOpenGrammarLesson={handleOpenGrammarLesson}
           onLogout={handleLogout}
+        />
+      )}
+
+      {view === 'lang_learn' && (
+        <LanguageLearnView
+          student={activeStudent}
+          chapter={selectedChapter}
+          onBack={() => setView('student_dash')}
+          onStartQuiz={handleStartPractice}
+        />
+      )}
+
+      {view === 'due_review' && (
+        <LanguageLearnView
+          student={activeStudent}
+          dueMode={true}
+          languageCode={reviewLangCode}
+          onBack={() => setView('student_dash')}
+        />
+      )}
+
+      {view === 'grammar_lesson' && (
+        <GrammarLessonView
+          student={activeStudent}
+          chapter={selectedChapter}
+          onBack={() => setView('student_dash')}
+          onStartPractice={handleStartPractice}
         />
       )}
 

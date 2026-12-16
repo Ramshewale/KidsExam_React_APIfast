@@ -30,14 +30,16 @@ export default function AdminQuestionBank({ onLogout, onOpenCurriculum }) {
   const fileInputRef = useRef(null);
 
   // Form state
-  const initialForm = {
-    chapter_id: '',
-    text: '',
-    options: ['', '', '', ''],
-    correct_answer: '',
-    difficulty: 'Medium',
-    status: 'Draft',
-  };
+    const initialForm = {
+      chapter_id: '',
+      text: '',
+      options: ['', '', '', ''],
+      correct_option_index: 0,
+      correct_answer: '',
+      explanation: '',
+      difficulty: 'Medium',
+      status: 'Draft',
+    };
   const [formData, setFormData] = useState(initialForm);
 
   // Fetch Curriculum Tree on Mount
@@ -147,11 +149,20 @@ export default function AdminQuestionBank({ onLogout, onOpenCurriculum }) {
   const handleOpenEdit = (q) => {
     setIsEditing(true);
     setEditingId(q.id);
+
+    // Resolve initial correct index (prefer stored correct_option_index, fallback to array search)
+    let initialIdx = q.correct_option_index;
+    if (initialIdx === undefined || initialIdx === null || initialIdx < 0) {
+      initialIdx = q.options ? q.options.findIndex((opt) => opt.trim() === (q.correct_answer || '').trim()) : 0;
+      if (initialIdx === -1) initialIdx = 0;
+    }
     setFormData({
       chapter_id: q.chapter_id,
       text: q.text,
       options: [...q.options, '', '', '', ''].slice(0, 4),
+      correct_option_index: initialIdx,
       correct_answer: q.correct_answer,
+      explanation: q.explanation || '',
       difficulty: q.difficulty,
       status: q.status,
     });
@@ -179,10 +190,14 @@ export default function AdminQuestionBank({ onLogout, onOpenCurriculum }) {
   };
 
   const handleOptionChange = (index, value) => {
-    const newOptions = [...formData.options];
-    newOptions[index] = value;
-    setFormData({ ...formData, options: newOptions });
-  };
+      const newOptions = [...formData.options];
+      newOptions[index] = value;
+      setFormData((prev) => ({
+        ...prev,
+        options: newOptions,
+        correct_answer: prev.correct_option_index === index ? value : prev.correct_answer,
+      }));
+    };
 
   const handleSaveQuestion = async (e) => {
     e.preventDefault();
@@ -199,31 +214,32 @@ export default function AdminQuestionBank({ onLogout, onOpenCurriculum }) {
       setErrorMsg('Please provide at least 2 non-empty options.');
       return;
     }
-    if (!formData.correct_answer.trim()) {
-      setErrorMsg('Please designate one option as the correct answer.');
+
+    const targetIdx = formData.correct_option_index;
+    if (targetIdx < 0 || targetIdx >= cleanedOptions.length) {
+      setErrorMsg('Please designate a valid option as the correct answer.');
       return;
     }
 
+    const resolvedCorrectAnswer = cleanedOptions[targetIdx];
+
+    const payload = {
+      chapter_id: parseInt(modalChapterId, 10),
+      text: formData.text.trim(),
+      options: cleanedOptions,
+      correct_option_index: targetIdx,
+      correct_answer: resolvedCorrectAnswer,
+      explanation: formData.explanation.trim() || null,
+      difficulty: formData.difficulty,
+      status: formData.status,
+    };
+
     try {
       if (isEditing) {
-        await axiosClient.put(`/admin/questions/${editingId}`, {
-          chapter_id: parseInt(modalChapterId, 10),
-          text: formData.text.trim(),
-          options: cleanedOptions,
-          correct_answer: formData.correct_answer.trim(),
-          difficulty: formData.difficulty,
-          status: formData.status,
-        });
+        await axiosClient.put(`/admin/questions/${editingId}`, payload);
         setSuccessMsg(`Question #${editingId} updated successfully.`);
       } else {
-        await axiosClient.post('/admin/questions', {
-          chapter_id: parseInt(modalChapterId, 10),
-          text: formData.text.trim(),
-          options: cleanedOptions,
-          correct_answer: formData.correct_answer.trim(),
-          difficulty: formData.difficulty,
-          status: formData.status,
-        });
+        await axiosClient.post('/admin/questions', payload);
         setSuccessMsg('New question created successfully.');
       }
       setShowModal(false);
@@ -298,9 +314,9 @@ export default function AdminQuestionBank({ onLogout, onOpenCurriculum }) {
 
   const downloadSampleCSV = () => {
     const csvContent =
-      'text,option_a,option_b,option_c,option_d,correct_answer,difficulty,status\n' +
-      '"What is 7 * 8?",54,56,64,48,56,Easy,Active\n' +
-      '"What is 15% of 200?",20,30,40,25,30,Medium,Approved\n';
+      'text,option_a,option_b,option_c,option_d,correct_option_index,explanation,difficulty,status\n' +
+      '"What is 7 * 8?",54,56,64,48,1,"Multiplying 7 by 8 gives 56.",Easy,Active\n' +
+      '"What is 15% of 200?",20,30,40,25,1,"15% of 200 is (15/100) * 200 = 30.",Medium,Approved\n';
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -648,16 +664,20 @@ export default function AdminQuestionBank({ onLogout, onOpenCurriculum }) {
                 />
               </div>
 
-              {/* Options */}
+              {/* Options & Radio by Index */}
               <div style={{ marginBottom: '1rem' }}>
                 <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '6px' }}>Options & Correct Answer</label>
                 {formData.options.map((opt, i) => (
                   <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
                     <input
                       type="radio"
-                      name="correct_answer"
-                      checked={formData.correct_answer === opt && opt !== ''}
-                      onChange={() => setFormData({ ...formData, correct_answer: opt })}
+                      name="correct_option_radio"
+                      checked={formData.correct_option_index === i}
+                      onChange={() => setFormData((prev) => ({
+                        ...prev,
+                        correct_option_index: i,
+                        correct_answer: prev.options[i] || ''
+                      }))}
                       title="Mark as correct answer"
                     />
                     <input
@@ -669,7 +689,21 @@ export default function AdminQuestionBank({ onLogout, onOpenCurriculum }) {
                     />
                   </div>
                 ))}
-                <small style={{ color: '#64748b' }}>Select the radio button alongside the correct option.</small>
+                <small style={{ color: '#64748b' }}>Select the radio button alongside the correct option (A=0, B=1, C=2, D=3).</small>
+              </div>
+
+              {/* Explanation Field */}
+              <div style={{ marginBottom: '1rem' }}>
+                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '4px' }}>
+                  Explanation (Shown when answered incorrectly)
+                </label>
+                <textarea
+                  rows="2"
+                  placeholder="Provide step-by-step reasoning or formula..."
+                  value={formData.explanation}
+                  onChange={(e) => setFormData({ ...formData, explanation: e.target.value })}
+                  style={{ width: '100%', padding: '10px', borderRadius: '6px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }}
+                />
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1.5rem' }}>

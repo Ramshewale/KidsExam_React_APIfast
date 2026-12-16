@@ -1,9 +1,10 @@
-from database import Base, engine
+from database import Base, engine, ensure_schema_columns
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from routers.exam_router import router as exam_router
 from routers.admin_router import router as admin_router
 from routers.academic_router import router as academic_router
+from routers.language_router import router as language_router
 from routers import parent_router
 import os
 
@@ -12,11 +13,13 @@ import os
 import models.academic
 import models.question
 import models.exam
+import models.language
 import models.user  # Register user models
 from routers.auth_router import router as auth_router
 
-# Initialize tables in PostgreSQL
+# Initialize tables and safe column migrations in PostgreSQL
 Base.metadata.create_all(bind=engine)
+ensure_schema_columns()
 
 app = FastAPI(title="I'm Ready For Exam API", version="2.0")
 
@@ -40,6 +43,7 @@ app.include_router(exam_router)
 app.include_router(admin_router)
 app.include_router(auth_router)
 app.include_router(academic_router)
+app.include_router(language_router)
 app.include_router(parent_router.router)
 
 # API health check endpoint
